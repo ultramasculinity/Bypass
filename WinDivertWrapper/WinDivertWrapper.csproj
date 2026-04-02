@@ -8,11 +8,11 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <NoWarn>1701;1702;CA1401</NoWarn>
+    <NoWarn>1701;1702;CA1401;CA2101;SYSLIB1054</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <NoWarn>1701;1702;CA1401</NoWarn>
+    <NoWarn>1701;1702;CA1401;CA2101;SYSLIB1054</NoWarn>
   </PropertyGroup>
 
 </Project>
