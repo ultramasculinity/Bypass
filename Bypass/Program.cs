@@ -1,6 +1,11 @@
 ﻿using System;
 using System.Runtime.InteropServices;
 using System.Net;
+using System.Text;
+using System.Linq;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Threading;
 using WinDivertWrapper;
 
 class Program
@@ -10,30 +15,56 @@ class Program
 
     static void Main(string[] args)
     {
-        // 1. Graceful Shutdown: Ensures WinDivertClose is called even if you hit Ctrl+C
-        Console.CancelKeyPress += (s, e) => {
-            e.Cancel = true;
-            _running = false;
-        };
+        Console.WriteLine("--- SENIOR STEALTH SLICER v3.0 (DNS-AWARE) ---");
+        Console.CancelKeyPress += (s, e) => { e.Cancel = true; _running = false; };
 
+        // 1. INVESTIGATION & NEUTRALIZATION: Who is holding Port 53 (DNS)?
+        if (false)
+        {
+            string dnsHolder = FindProcessOnPort(53);
+            if (!string.IsNullOrEmpty(dnsHolder))
+            {
+                Console.WriteLine($"[!] DNS HIJACKER DETECTED: {dnsHolder} on Port 53.");
+
+                // Continuous Kill Loop in background
+                _ = Task.Run(async () =>
+                {
+                    while (_running)
+                    {
+                        try
+                        {
+                            var targets = Process.GetProcessesByName(dnsHolder);
+                            foreach (var p in targets)
+                            {
+                                p.Kill();
+                                Console.WriteLine($"[!] {dnsHolder} (PID: {p.Id}) terminated.");
+                            }
+                        }
+                        catch { /* Access Denied or already dead */ }
+                        await Task.Delay(200);
+                    }
+                });
+            }
+        }
+
+        // 2. PRE-FLIGHT: Flush DNS to clear corporate poisoning
+        FlushDns();
+
+        // 3. START INTERCEPTOR
         string filter = "outbound and tcp.DstPort == 443";
-
-        // 2. Active Mode: Note the 'WinDivertFlags.None' (removed Sniff)
-        // This stops packets in the kernel until we call WinDivertSend.
         _handle = WinDivertNative.WinDivertOpen(filter, WinDivertLayer.Network, 0, WinDivertFlags.None);
 
-        if (_handle == IntPtr.Zero || _handle == new IntPtr(-1))
+        if (_handle == IntPtr.Zero || (long)_handle == -1)
         {
-            int error = Marshal.GetLastWin32Error();
-            Console.WriteLine($"[-] Error {error}: Run as Admin.");
+            Console.WriteLine("[-] WinDivert failed. Check Admin rights.");
             return;
         }
 
-        Console.WriteLine("[+] Interceptor Active. Port 443 Outbound. Press Ctrl+C to stop.");
-
-        uint bufferSize = 65535 + 40;
+        uint bufferSize = 65535;
         IntPtr packetBuffer = Marshal.AllocHGlobal((int)bufferSize);
         WinDivertAddress addr = new WinDivertAddress();
+
+        Console.WriteLine("[+] Interceptor Active. Splitting handshakes...");
 
         try
         {
@@ -41,73 +72,145 @@ class Program
             {
                 if (WinDivertNative.WinDivertRecv(_handle, packetBuffer, bufferSize, out var recvLen, ref addr))
                 {
-                    // 3. Detailed Logging & Inspection
-                    LogPacketDetails(packetBuffer, recvLen);
-
-                    // 4. Manual Re-injection
-                    // In active mode, if you don't call this, the packet is effectively dropped.
-                    WinDivertNative.WinDivertSend(_handle, packetBuffer, recvLen, out _, ref addr);
+                    if (IsTlsClientHello(packetBuffer, recvLen))
+                    {
+                        string sni = ExtractSNI(packetBuffer, recvLen);
+                        Console.WriteLine($"\n[TARGET] SNI: {sni ?? "Unknown Domain"}");
+                        SplitAndSend(packetBuffer, recvLen, addr);
+                    }
+                    else
+                    {
+                        WinDivertNative.WinDivertSend(_handle, packetBuffer, recvLen, out _, ref addr);
+                    }
                 }
             }
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[-] Loop Error: {ex.Message}");
-        }
         finally
         {
-            // 5. Cleanup
             Marshal.FreeHGlobal(packetBuffer);
-            if (_handle != IntPtr.Zero)
-            {
-                WinDivertNative.WinDivertClose(_handle);
-                Console.WriteLine("[+] Handle closed. Network flow restored.");
-            }
+            WinDivertNative.WinDivertClose(_handle);
         }
     }
 
-    private static unsafe void LogPacketDetails(IntPtr ptr, uint len)
+    private static void FlushDns()
     {
-        byte* buffer = (byte*)ptr.ToPointer();
-
-        // --- IP Header Parsing ---
-        // Version and IHL are in the first byte
-        byte versionAndIhl = buffer[0];
-        int ipHeaderLen = (versionAndIhl & 0x0F) * 4;
-
-        // Source and Dest IPs (Offets 12 and 16)
-        string srcIp = $"{buffer[12]}.{buffer[13]}.{buffer[14]}.{buffer[15]}";
-        string dstIp = $"{buffer[16]}.{buffer[17]}.{buffer[18]}.{buffer[19]}";
-
-        // --- TCP Header Parsing ---
-        byte* tcpHeader = buffer + ipHeaderLen;
-        int srcPort = (tcpHeader[0] << 8) | tcpHeader[1];
-        int dstPort = (tcpHeader[2] << 8) | tcpHeader[3];
-
-        // Data Offset (TCP Header Length) is the high 4 bits of offset 12
-        int tcpHeaderLen = ((tcpHeader[12] >> 4) & 0x0F) * 4;
-
-        // --- Payload Extraction ---
-        int payloadOffset = ipHeaderLen + tcpHeaderLen;
-        int payloadLen = (int)len - payloadOffset;
-
-        Console.WriteLine($"\n[TCP] {srcIp}:{srcPort} -> {dstIp}:{dstPort} | Len: {len}");
-
-        if (payloadLen > 0)
+        try
         {
-            Console.Write("Payload: ");
-            int previewLimit = Math.Min(payloadLen, 16);
-            for (int i = 0; i < previewLimit; i++)
-            {
-                Console.Write($"{buffer[payloadOffset + i]:X2} ");
-            }
-            Console.WriteLine(payloadLen > 16 ? "..." : "");
+            Process.Start(new ProcessStartInfo("ipconfig", "/flushdns") { CreateNoWindow = true }).WaitForExit();
+            Console.WriteLine("[+] DNS Cache Flushed.");
+        }
+        catch { }
+    }
 
-            // Check for TLS Handshake (0x16 is Handshake, 0x03 is Version 3.x)
-            if (buffer[payloadOffset] == 0x16 && buffer[payloadOffset + 1] == 0x03)
+    private static string FindProcessOnPort(int port)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("netstat", "-ano") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            using var p = Process.Start(psi);
+            string output = p.StandardOutput.ReadToEnd();
+            var line = output.Split('\n').FirstOrDefault(l => l.Contains($":{port}") && l.Contains("LISTENING"));
+            if (line != null)
             {
-                Console.WriteLine(" >> Detected TLS Client Hello!");
+                var parts = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                int pid = int.Parse(parts.Last());
+                return Process.GetProcessById(pid).ProcessName;
             }
         }
+        catch { }
+        return null;
+    }
+
+    private static unsafe bool IsTlsClientHello(IntPtr ptr, uint len)
+    {
+        byte* buf = (byte*)ptr.ToPointer();
+        int ipLen = (buf[0] & 0x0F) * 4;
+        byte* tcp = buf + ipLen;
+        int tcpLen = ((tcp[12] >> 4) & 0x0F) * 4;
+        int payOffset = ipLen + tcpLen;
+        return (len > payOffset + 5 && buf[payOffset] == 0x16 && buf[payOffset + 1] == 0x03 && buf[payOffset + 5] == 0x01);
+    }
+
+    private static unsafe string ExtractSNI(IntPtr ptr, uint len)
+    {
+        byte* buf = (byte*)ptr.ToPointer();
+        int ipLen = (buf[0] & 0x0F) * 4;
+        byte* tcp = buf + ipLen;
+        int tcpLen = ((tcp[12] >> 4) & 0x0F) * 4;
+        byte* payload = tcp + tcpLen;
+        int payLen = (int)len - (ipLen + tcpLen);
+
+        try
+        {
+            int pos = 5 + 4 + 2 + 32; // TLS Header + Handshake + Version + Random
+            if (pos >= payLen) return null;
+            int sessionIdLen = payload[pos++];
+            pos += sessionIdLen;
+            if (pos + 2 >= payLen) return null;
+            int cipherLen = (payload[pos] << 8) | payload[pos + 1];
+            pos += 2 + cipherLen;
+            if (pos >= payLen) return null;
+            int compLen = payload[pos++];
+            pos += compLen;
+            if (pos + 2 >= payLen) return null;
+            int extensionsLen = (payload[pos] << 8) | payload[pos + 1];
+            pos += 2;
+
+            int extensionsEnd = pos + extensionsLen;
+            while (pos + 4 <= extensionsEnd && pos + 4 <= payLen)
+            {
+                int extType = (payload[pos] << 8) | payload[pos + 1];
+                int extLen = (payload[pos + 2] << 8) | payload[pos + 3];
+                pos += 4;
+                if (extType == 0x00)
+                { // SNI
+                    int nameListLen = (payload[pos] << 8) | payload[pos + 1];
+                    int nameLen = (payload[pos + 3] << 8) | payload[pos + 4];
+                    return Encoding.ASCII.GetString(payload + pos + 5, nameLen);
+                }
+                pos += extLen;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static unsafe void SplitAndSend(IntPtr ptr, uint len, WinDivertAddress addr)
+    {
+        byte* buf = (byte*)ptr.ToPointer();
+        int ipLen = (buf[0] & 0x0F) * 4;
+        byte* tcp = buf + ipLen;
+        int tcpLen = ((tcp[12] >> 4) & 0x0F) * 4;
+        int headerTotal = ipLen + tcpLen;
+        int payloadLen = (int)len - headerTotal;
+
+        int splitAt = 2;
+
+        // Fragment 1
+        UpdateIpAndTcpLength(buf, ipLen, tcpLen, splitAt);
+        WinDivertNative.WinDivertHelperCalcChecksums(ptr, (uint)(headerTotal + splitAt), ref addr, 0);
+        WinDivertNative.WinDivertSend(_handle, ptr, (uint)(headerTotal + splitAt), out _, ref addr);
+
+        // Fragment 2
+        byte[] remainder = new byte[payloadLen - splitAt];
+        Marshal.Copy(new IntPtr(buf + headerTotal + splitAt), remainder, 0, remainder.Length);
+        Marshal.Copy(remainder, 0, new IntPtr(buf + headerTotal), remainder.Length);
+
+        uint* seqPtr = (uint*)(tcp + 4);
+        uint currentSeq = (uint)IPAddress.NetworkToHostOrder((int)*seqPtr);
+        *seqPtr = (uint)IPAddress.HostToNetworkOrder((int)(currentSeq + (uint)splitAt));
+
+        UpdateIpAndTcpLength(buf, ipLen, tcpLen, payloadLen - splitAt);
+        WinDivertNative.WinDivertHelperCalcChecksums(ptr, (uint)(headerTotal + (payloadLen - splitAt)), ref addr, 0);
+        WinDivertNative.WinDivertSend(_handle, ptr, (uint)(headerTotal + (payloadLen - splitAt)), out _, ref addr);
+
+        Console.WriteLine($"[SPLIT] {len} bytes -> {headerTotal + splitAt} + {headerTotal + (payloadLen - splitAt)}");
+    }
+
+    private static unsafe void UpdateIpAndTcpLength(byte* buf, int ipLen, int tcpLen, int newPayloadLen)
+    {
+        ushort totalIpLen = (ushort)(ipLen + tcpLen + newPayloadLen);
+        buf[2] = (byte)(totalIpLen >> 8);
+        buf[3] = (byte)(totalIpLen & 0xFF);
     }
 }
