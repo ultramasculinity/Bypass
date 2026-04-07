@@ -3,30 +3,26 @@ using System.Runtime.InteropServices;
 using System.Net;
 using System.Text;
 using System.Linq;
-using System.Diagnostics;
-using WinDivertWrapper;
+using System.Runtime.CompilerServices;
+using WinDivertWrapper; // Ensure your native wrapper matches
+using Bypass.Layouts;
 
-class Program
+unsafe class Program
 {
     private static IntPtr _handle = IntPtr.Zero;
     private static bool _running = true;
 
     static void Main(string[] args)
     {
-        Console.Title = "SENIOR STEALTH SLICER v4.1";
-        Console.WriteLine("--- STEALTH SLICER v4.1 (LIVE CONSOLE AUDIT) ---");
-        Console.WriteLine("[INFO] Monitoring Outbound Port 443...");
-        Console.CancelKeyPress += (s, e) => { e.Cancel = true; _running = false; };
+        Console.Title = "SENIOR STEALTH SLICER v4.2";
+        Console.WriteLine("--- STEALTH SLICER v4.2 (OOP REFACTORED) ---");
 
-        // Filter: Only outbound TCP traffic to port 443 that contains a payload
         string filter = "outbound and tcp.DstPort == 443 and tcp.PayloadLength > 0";
         _handle = WinDivertNative.WinDivertOpen(filter, WinDivertLayer.Network, 0, WinDivertFlags.None);
 
         if (_handle == IntPtr.Zero || (long)_handle == -1)
         {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine("[-] CRITICAL: Failed to open WinDivert. Run as ADMIN.");
-            Console.ResetColor();
+            Console.WriteLine("[-] CRITICAL: Admin rights required.");
             return;
         }
 
@@ -40,32 +36,29 @@ class Program
             {
                 if (WinDivertNative.WinDivertRecv(_handle, packetBuffer, bufferSize, out var recvLen, ref addr))
                 {
-                    if (IsTlsClientHello(packetBuffer, recvLen))
+                    // 1. Create the high-level Packet Wrapper
+                    Span<byte> rawSpan = new(packetBuffer.ToPointer(), (int)recvLen);
+                    IPV4Packet ipPacket = new(rawSpan);
+
+                    // 2. Structural Validation
+                    if (ipPacket.Header.Version != 4)
                     {
-                        string sni = ExtractSNI(packetBuffer, recvLen) ?? "UNKNOWN_SNI";
-                        string destIp = GetDestIp(packetBuffer);
+                        Forward(packetBuffer, recvLen, ref addr);
+                        continue;
+                    }
 
-                        // Detailed Console Logging
-                        Console.ForegroundColor = ConsoleColor.Cyan;
-                        Console.WriteLine("\n" + new string('=', 60));
-                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] TLS HANDSHAKE DETECTED");
-                        Console.ForegroundColor = ConsoleColor.White;
-                        Console.WriteLine($" TARGET SNI : {sni}");
-                        Console.WriteLine($" DESTINATION: {destIp}:443");
-                        Console.WriteLine($" PACKET LEN : {recvLen} bytes");
+                    // 3. Map the TCP Segment
+                    TcpSegment tcpSeg = new(ipPacket.GetPayload());
+                    Span<byte> tlsData = tcpSeg.GetPayload();
 
-                        SplitAndSend(packetBuffer, recvLen, addr);
-
-                        Console.ForegroundColor = ConsoleColor.Green;
-                        Console.WriteLine("[+] STEALTH SPLIT EXECUTED");
-                        Console.ForegroundColor = ConsoleColor.Cyan;
-                        Console.WriteLine(new string('=', 60));
-                        Console.ResetColor();
+                    if (IsTlsClientHello(tlsData))
+                    {
+                        AuditLog(ipPacket, tcpSeg, tlsData);
+                        SplitAndSend(packetBuffer, recvLen, addr, ipPacket, tcpSeg);
                     }
                     else
                     {
-                        // Forward non-ClientHello packets untouched
-                        WinDivertNative.WinDivertSend(_handle, packetBuffer, recvLen, out _, ref addr);
+                        Forward(packetBuffer, recvLen, ref addr);
                     }
                 }
             }
@@ -74,201 +67,132 @@ class Program
         {
             Marshal.FreeHGlobal(packetBuffer);
             WinDivertNative.WinDivertClose(_handle);
-            Console.WriteLine("\n[!] Slicer stopped. System handles released.");
         }
     }
 
-    private static unsafe string GetDestIp(IntPtr ptr)
+    // --- CLEAN HELPER METHODS ---
+
+    private static void Forward(IntPtr ptr, uint len, ref WinDivertAddress addr) =>
+        WinDivertNative.WinDivertSend(_handle, ptr, len, out _, ref addr);
+
+    private static bool IsTlsClientHello(Span<byte> tls)
     {
-        byte* buf = (byte*)ptr.ToPointer();
-        // IPv4 Destination Address starts at offset 16
-        return $"{buf[16]}.{buf[17]}.{buf[18]}.{buf[19]}";
+        // 1. Absolute minimum to see the Handshake Type
+        if (tls.Length < 6) return false;
+
+        // 2. The Essentials
+        // tls[0] == 0x16 (Handshake Record)
+        // tls[1] == 0x03 (Major Version 3 - used by SSL 3.0 through TLS 1.3)
+        // tls[5] == 0x01 (Handshake Type: Client Hello)
+
+        bool isHandshakeRecord = tls[0] == 0x16;
+        bool isVersion3 = tls[1] == 0x03;
+        bool isClientHello = tls[5] == 0x01;
+
+        // We only care if it LOOKS like a ClientHello start. 
+        // Don't over-validate lengths yet, because WinDivert might give us 
+        // a partial segment if the MTU is tight.
+        return isHandshakeRecord && isVersion3 && isClientHello;
     }
 
-    private static unsafe bool IsTlsClientHello(IntPtr ptr, uint len)
+    private static unsafe void SplitAndSend(IntPtr ptr, uint len, WinDivertAddress addr, IPV4Packet ip, TcpSegment tcp)
     {
         byte* buf = (byte*)ptr.ToPointer();
-        int ipHeaderLen = (buf[0] & 0x0F) * 4;
-        byte* tcp = buf + ipHeaderLen;
-        int tcpHeaderLen = ((tcp[12] >> 4) & 0x0F) * 4;
-        int payloadOffset = ipHeaderLen + tcpHeaderLen;
+        int headersLen = ip.Header.HeaderLength + tcp.Header.HeaderLength;
+        Span<byte> payload = tcp.GetPayload();
 
-        // Verify: TLS Handshake (0x16), Version (0x03), Type: ClientHello (0x01)
-        return (len > payloadOffset + 5 &&
-                buf[payloadOffset] == 0x16 &&
-                buf[payloadOffset + 1] == 0x03 &&
-                buf[payloadOffset + 5] == 0x01);
-    }
+        // 1. Find SNI and Calculate Split Point
+        var (sniOffset, sniLength) = GetSniLocation(payload);
 
-    private static unsafe string ExtractSNI(IntPtr ptr, uint len)
-    {
-        byte* buf = (byte*)ptr.ToPointer();
-        int ipHeaderLen = (buf[0] & 0x0F) * 4;
-        byte* tcp = buf + ipHeaderLen;
-        int tcpHeaderLen = ((tcp[12] >> 4) & 0x0F) * 4;
-        byte* payload = tcp + tcpHeaderLen;
-        int payLen = (int)len - (ipHeaderLen + tcpHeaderLen);
+        // Default to splitting after the 1st byte of the TLS record (the 0x16)
+        int splitAt = 1;
 
-        try
-        {
-            int pos = 5 + 4 + 2 + 32; // Skip Record Header(5), Handshake(4), Version(2), Random(32)
-            if (pos >= payLen) return null;
-            pos += payload[pos] + 1; // Skip Session ID
-            int cipherLen = (payload[pos] << 8) | payload[pos + 1];
-            pos += 2 + cipherLen; // Skip Ciphers
-            pos += payload[pos] + 1; // Skip Compression
-            int extLen = (payload[pos] << 8) | payload[pos + 1];
-            pos += 2; // Jump to Extensions
-
-            int end = pos + extLen;
-            while (pos + 4 <= end)
-            {
-                int type = (payload[pos] << 8) | payload[pos + 1];
-                int length = (payload[pos + 2] << 8) | payload[pos + 3];
-                pos += 4;
-                if (type == 0x00)
-                { // Server Name Indication
-                    int nameListLen = (payload[pos] << 8) | payload[pos + 1];
-                    int nameLen = (payload[pos + 3] << 8) | payload[pos + 4];
-                    return Encoding.ASCII.GetString(payload + pos + 5, nameLen);
-                }
-                pos += length;
-            }
-        }
-        catch { }
-        return null;
-    }
-
-    private static unsafe void SplitAndSend(IntPtr ptr, uint len, WinDivertAddress addr)
-    {
-        byte* buf = (byte*)ptr.ToPointer();
-
-        // 1. Calculate Headers with Bounds Checking
-        int ipLen = (buf[0] & 0x0F) * 4;
-        if (len < ipLen + 20) return; // Minimum TCP header size check
-
-        byte* tcp = buf + ipLen;
-        int tcpLen = ((tcp[12] >> 4) & 0x0F) * 4;
-        int headerTotal = ipLen + tcpLen;
-
-        // 2. Determine Payload Reality
-        int payloadLen = (int)len - headerTotal;
-        if (payloadLen <= 1)
-        {
-            // If there's no payload to split, just send it and get out
-            WinDivertNative.WinDivertSend(_handle, ptr, len, out _, ref addr);
-            return;
-        }
-
-        byte* payload = buf + headerTotal;
-
-        // 3. Find SNI and Calculate Split Point
-        var (sniOffset, sniLength) = GetSniLocation(payload, payloadLen);
-
-        int splitAt;
         if (sniOffset != -1 && sniLength > 3)
         {
             // Surgical Split: Middle of the domain
             splitAt = sniOffset + (sniLength / 2);
         }
-        else
-        {
-            // Fallback: Split after the first byte of the TLS record (0x16)
-            splitAt = 1;
-        }
 
-        // --- CRITICAL SAFETY GUARD ---
-        // Ensure 0 < splitAt < payloadLen to prevent Overflow/Index exceptions
-        splitAt = Math.Max(1, Math.Min(splitAt, payloadLen - 1));
+        // Guard: Ensure 0 < splitAt < payload.Length
+        splitAt = Math.Clamp(splitAt, 1, payload.Length - 1);
 
-        // 4. Detailed Logging (Safe extraction)
-        LogSafeSplit(payload, payloadLen, splitAt);
+        // --- RESTORED VISUAL LOGGING ---
+        LogSplitVisuals(payload, splitAt);
 
         // --- FRAGMENT 1 ---
-        UpdateIpLength(buf, (ushort)(headerTotal + splitAt));
-        WinDivertNative.WinDivertHelperCalcChecksums(ptr, (uint)(headerTotal + splitAt), ref addr, 0);
-        WinDivertNative.WinDivertSend(_handle, ptr, (uint)(headerTotal + splitAt), out _, ref addr);
+        ushort frag1Total = (ushort)(headersLen + splitAt);
+        ip.Header.SetTotalLength(frag1Total);
+
+        WinDivertNative.WinDivertHelperCalcChecksums(ptr, frag1Total, ref addr, 0);
+        WinDivertNative.WinDivertSend(_handle, ptr, frag1Total, out _, ref addr);
 
         // --- FRAGMENT 2 ---
-        int remainingLen = payloadLen - splitAt;
-        byte[] remainder = new byte[remainingLen]; // Now guaranteed to be >= 0
-        Marshal.Copy(new IntPtr(buf + headerTotal + splitAt), remainder, 0, remainingLen);
+        int remainingLen = payload.Length - splitAt;
 
-        // Re-use the original buffer for the second packet
-        Marshal.Copy(remainder, 0, new IntPtr(buf + headerTotal), remainingLen);
+        // Shift remaining payload to the 'start' of the payload area (Zero-Copy move)
+        Buffer.MemoryCopy(buf + headersLen + splitAt, buf + headersLen, remainingLen, remainingLen);
 
-        // Update TCP Sequence Number for the second fragment
-        uint* seqPtr = (uint*)(tcp + 4);
-        uint currentSeq = (uint)IPAddress.NetworkToHostOrder((int)*seqPtr);
-        *seqPtr = (uint)IPAddress.HostToNetworkOrder((int)(currentSeq + (uint)splitAt));
+        // Update TCP Sequence Number for the second packet
+        // Sequence Number = Original Seq + bytes sent in Frag 1
+        tcp.Header.SequenceNumber = (uint)IPAddress.HostToNetworkOrder((int)(tcp.Header.Seq + (uint)splitAt));
 
-        UpdateIpLength(buf, (ushort)(headerTotal + remainingLen));
-        WinDivertNative.WinDivertHelperCalcChecksums(ptr, (uint)(headerTotal + remainingLen), ref addr, 0);
-        WinDivertNative.WinDivertSend(_handle, ptr, (uint)(headerTotal + remainingLen), out _, ref addr);
+        ushort frag2Total = (ushort)(headersLen + remainingLen);
+        ip.Header.SetTotalLength(frag2Total);
+
+        WinDivertNative.WinDivertHelperCalcChecksums(ptr, frag2Total, ref addr, 0);
+        WinDivertNative.WinDivertSend(_handle, ptr, frag2Total, out _, ref addr);
     }
 
-    private static unsafe void LogSafeSplit(byte* payload, int totalLen, int splitAt)
+    private static void LogSplitVisuals(Span<byte> payload, int splitAt)
     {
-        // Extract head and tail for visual confirmation
-        byte[] head = new byte[splitAt];
-        Marshal.Copy((IntPtr)payload, head, 0, splitAt);
+        // Take 10 bytes before and 10 bytes after the split for the console
+        var head = payload.Slice(Math.Max(0, splitAt - 10), Math.Min(10, splitAt));
+        var tail = payload.Slice(splitAt, Math.Min(10, payload.Length - splitAt));
 
-        int tailSize = Math.Min(totalLen - splitAt, 32);
-        byte[] tail = new byte[tailSize];
-        Marshal.Copy((IntPtr)(payload + splitAt), tail, 0, tailSize);
-
-        string headStr = new(head.Select(b => (b >= 32 && b <= 126) ? (char)b : '.').ToArray());
-        string tailStr = new(tail.Select(b => (b >= 32 && b <= 126) ? (char)b : '.').ToArray());
+        string headStr = Encoding.ASCII.GetString(head.ToArray()).Replace("\0", ".");
+        string tailStr = Encoding.ASCII.GetString(tail.ToArray()).Replace("\0", ".");
 
         Console.ForegroundColor = ConsoleColor.Yellow;
-        Console.WriteLine($"[SPLIT] Payload:{totalLen}b | Slicing at:{splitAt}");
-        Console.WriteLine($"  Head (end): ...{headStr.Substring(Math.Max(0, headStr.Length - 10))}");
-        Console.WriteLine($"  Tail (start): {tailStr}...");
+        Console.WriteLine($"[SPLIT] Point: {splitAt} | Fragment Map: [...{headStr}] <|SPLIT|> [{tailStr}...]");
+        Console.ResetColor();
+    }
+    private static void AuditLog(IPV4Packet ip, TcpSegment tcp, Span<byte> tls)
+    {
+        Console.ForegroundColor = ConsoleColor.Cyan;
+        Console.WriteLine($"\n[{DateTime.Now:HH:mm:ss.fff}] {ip.Header.SourceIpString} -> {ip.Header.DestIpString}");
+        Console.WriteLine($"[TCP] Seq: {tcp.Header.Seq} | Payload: {tls.Length} bytes");
         Console.ResetColor();
     }
 
-    private static unsafe (int offset, int length) GetSniLocation(byte* payload, int payLen)
+
+    private static (int offset, int length) GetSniLocation(Span<byte> tls)
     {
         try
         {
-            int pos = 5 + 4 + 2 + 32; // Skip TLS Headers
-            if (pos >= payLen) return (-1, 0);
-            pos += payload[pos] + 1; // Session ID
-            int cipherLen = (payload[pos] << 8) | payload[pos + 1];
-            pos += 2 + cipherLen; // Ciphers
-            pos += payload[pos] + 1; // Compression
-            int extLen = (payload[pos] << 8) | payload[pos + 1];
-            pos += 2;
+            int pos = 5 + 4 + 2 + 32; // Standard TLS skip
+            if (pos >= tls.Length) return (-1, 0);
 
+            pos += tls[pos] + 1; // Session ID
+            int cipherLen = (tls[pos] << 8) | tls[pos + 1];
+            pos += 2 + cipherLen + tls[pos + 2 + cipherLen] + 1; // Ciphers + Compression
+
+            int extLen = (tls[pos] << 8) | tls[pos + 1];
+            pos += 2;
             int end = pos + extLen;
+
             while (pos + 4 <= end)
             {
-                int type = (payload[pos] << 8) | payload[pos + 1];
-                int length = (payload[pos + 2] << 8) | payload[pos + 3];
-                pos += 4;
-                if (type == 0x00) // SNI
-                {
-                    // pos + 0..1: list len, pos + 2: type (0), pos + 3..4: name len
-                    int nameLen = (payload[pos + 3] << 8) | payload[pos + 4];
-                    return (pos + 5, nameLen);
+                int type = (tls[pos] << 8) | tls[pos + 1];
+                int len = (tls[pos + 2] << 8) | tls[pos + 3];
+                if (type == 0x00)
+                { // SNI
+                    int nameLen = (tls[pos + 7] << 8) | tls[pos + 8];
+                    return (pos + 9, nameLen);
                 }
-                pos += length;
+                pos += 4 + len;
             }
         }
         catch { }
         return (-1, 0);
-    }
-
-    private static string ExtractPrintable(byte[] data)
-    {
-        // Only grab the last bit of the head or first bit of the tail to show the split
-        var chars = data.Select(b => (b >= 32 && b <= 126) ? (char)b : ' ').ToArray();
-        return new string(chars).Trim();
-    }
-
-    private static unsafe void UpdateIpLength(byte* buf, ushort totalLen)
-    {
-        buf[2] = (byte)(totalLen >> 8);
-        buf[3] = (byte)(totalLen & 0xFF);
     }
 }
