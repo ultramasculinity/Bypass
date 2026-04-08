@@ -21,16 +21,16 @@ namespace Bypass.Layouts
 
         // --- HELPER PROPERTIES ---
 
-        public ushort PortSrc => BinaryPrimitives.ReverseEndianness(SourcePort);
-        public ushort PortDst => BinaryPrimitives.ReverseEndianness(DestPort);
+        public readonly ushort PortSrc => BinaryPrimitives.ReverseEndianness(SourcePort);
+        public readonly ushort PortDst => BinaryPrimitives.ReverseEndianness(DestPort);
 
-        public uint Seq => BinaryPrimitives.ReverseEndianness(SequenceNumber);
-        public uint Ack => BinaryPrimitives.ReverseEndianness(AckNumber);
+        public readonly uint Seq => BinaryPrimitives.ReverseEndianness(SequenceNumber);
+        public readonly uint Ack => BinaryPrimitives.ReverseEndianness(AckNumber);
 
         /// <summary>
         /// Total length of the TCP Header in bytes (Data Offset * 4).
         /// </summary>
-        public int HeaderLength
+        public readonly int HeaderLength
         {
             get
             {
@@ -41,8 +41,8 @@ namespace Bypass.Layouts
             }
         }
 
-        public bool IsRst => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0004) != 0;
-        public bool IsAck => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0010) != 0;
-        public bool IsSyn => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0002) != 0;
+        public readonly bool IsRst => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0004) != 0;
+        public readonly bool IsAck => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0010) != 0;
+        public readonly bool IsSyn => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0002) != 0;
     }
 }

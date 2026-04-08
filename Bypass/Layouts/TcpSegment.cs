@@ -7,7 +7,7 @@ namespace Bypass.Layouts
     {
         private readonly Span<byte> _segmentBuffer;
 
-        public ref TcpHeader Header => ref MemoryMarshal.AsRef<TcpHeader>(_segmentBuffer);
+        public readonly ref TcpHeader Header => ref MemoryMarshal.AsRef<TcpHeader>(_segmentBuffer);
 
         public TcpSegment(Span<byte> tcpData)
         {
@@ -18,7 +18,7 @@ namespace Bypass.Layouts
         /// Returns the actual Application Data (e.g., TLS Client Hello).
         /// Skips the TCP header and any TCP Options.
         /// </summary>
-        public Span<byte> GetPayload()
+        public readonly Span<byte> GetPayload()
         {
             int offset = Header.HeaderLength;
             if (offset < 20 || offset > _segmentBuffer.Length)
@@ -27,6 +27,6 @@ namespace Bypass.Layouts
             return _segmentBuffer.Slice(offset);
         }
 
-        public int PayloadLength => _segmentBuffer.Length - Header.HeaderLength;
+        public readonly int PayloadLength => _segmentBuffer.Length - Header.HeaderLength;
     }
 }

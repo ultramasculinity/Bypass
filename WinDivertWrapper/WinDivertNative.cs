@@ -1,4 +1,6 @@
-﻿using System.Runtime.InteropServices;
+﻿using System;
+using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace WinDivertWrapper
 {
@@ -45,36 +47,36 @@ namespace WinDivertWrapper
         // --- Bit-field Properties ---
         public byte Layer
         {
-            get => (byte)(bitField & 0xFF);
+            readonly get => (byte)(bitField & 0xFF);
             set => bitField = (bitField & ~0xFFu) | (value & 0xFFu);
         }
 
         public byte Event
         {
-            get => (byte)((bitField >> 8) & 0xFF);
+            readonly get => (byte)((bitField >> 8) & 0xFF);
             set => bitField = (bitField & ~0xFF00u) | ((uint)value << 8);
         }
 
-        public bool Sniffed => (bitField & 0x00010000) != 0;
+        public readonly bool Sniffed => (bitField & 0x00010000) != 0;
 
         public bool Outbound
         {
-            get => (bitField & 0x00020000) != 0;
+            readonly get => (bitField & 0x00020000) != 0;
             set => bitField = value ? (bitField | 0x00020000) : (bitField & ~0x00020000u);
         }
 
-        public bool Loopback => (bitField & 0x00040000) != 0;
-        public bool Impostor => (bitField & 0x00080000) != 0;
+        public readonly bool Loopback => (bitField & 0x00040000) != 0;
+        public readonly bool Impostor => (bitField & 0x00080000) != 0;
 
         public bool IPv6
         {
-            get => (bitField & 0x00100000) != 0;
+            readonly get => (bitField & 0x00100000) != 0;
             set => bitField = value ? (bitField | 0x00100000) : (bitField & ~0x00100000u);
         }
 
-        public bool IPChecksum => (bitField & 0x00200000) != 0;
-        public bool TCPChecksum => (bitField & 0x00400000) != 0;
-        public bool UDPChecksum => (bitField & 0x00800000) != 0;
+        public readonly bool IPChecksum => (bitField & 0x00200000) != 0;
+        public readonly bool TCPChecksum => (bitField & 0x00400000) != 0;
+        public readonly bool UDPChecksum => (bitField & 0x00800000) != 0;
     }
 
     [StructLayout(LayoutKind.Sequential)]

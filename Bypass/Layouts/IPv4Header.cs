@@ -42,21 +42,21 @@ namespace Bypass.Layouts
         /// <summary>
         /// Returns the human-readable string for the Source IP.
         /// </summary>
-        public string SourceIpString => new IPAddress(SourceIp).ToString();
+        public readonly string SourceIpString => new IPAddress(SourceIp).ToString();
 
         /// <summary>
         /// Returns the human-readable string for the Destination IP.
         /// </summary>
-        public string DestIpString => new IPAddress(DestIp).ToString();
+        public readonly string DestIpString => new IPAddress(DestIp).ToString();
 
         public void SetTotalLength(ushort value) => _totalLength = BinaryPrimitives.ReverseEndianness(value);
 
-        public int Version => _versionAndIhl >> 4;
+        public readonly int Version => _versionAndIhl >> 4;
 
-        public int HeaderLength => (_versionAndIhl & 0x0F) * 4;
+        public readonly int HeaderLength => (_versionAndIhl & 0x0F) * 4;
 
-        public ushort TotalLength => BinaryPrimitives.ReverseEndianness(_totalLength);
+        public readonly ushort TotalLength => BinaryPrimitives.ReverseEndianness(_totalLength);
 
-        public bool DontFragment => (BinaryPrimitives.ReverseEndianness(_flagsAndOffset) & 0x4000) != 0;
+        public readonly bool DontFragment => (BinaryPrimitives.ReverseEndianness(_flagsAndOffset) & 0x4000) != 0;
     }
 }
