@@ -13,7 +13,7 @@ namespace Bypass.Layouts
 
         // Byte 12: [Offset (4b)][Reserved (3b)][NS (1b)]
         // Byte 13: [CWR][ECE][URG][ACK][PSH][RST][SYN][FIN]
-        private ushort _offsetAndFlags;
+        private readonly ushort _offsetAndFlags;
 
         public ushort WindowSize;      // Big-Endian
         public ushort Checksum;

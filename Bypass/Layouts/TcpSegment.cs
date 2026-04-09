@@ -22,7 +22,7 @@ namespace Bypass.Layouts
         {
             int offset = Header.HeaderLength;
             if (offset < 20 || offset > _segmentBuffer.Length)
-                return Span<byte>.Empty;
+                return [];
 
             return _segmentBuffer.Slice(offset);
         }

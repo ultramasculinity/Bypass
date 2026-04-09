@@ -89,7 +89,7 @@ namespace System.Net.Security
         public SslProtocols Version;
         public int Length;
 
-        public override string ToString() => $"{Version}:{Type}[{Length}]";
+        public override readonly string ToString() => $"{Version}:{Type}[{Length}]";
     }
 
     internal static class TlsFrameHelper
@@ -125,7 +125,7 @@ namespace System.Net.Security
             public TlsAlertDescription AlertDescription;
             public byte[]? RawApplicationProtocols;
 
-            public override string ToString()
+            public override readonly string ToString()
             {
                 if (Header.Type == TlsContentType.Handshake)
                 {
@@ -326,7 +326,7 @@ namespace System.Net.Security
 #pragma warning disable 0618
                 SslProtocols.Ssl3 => s_protocolMismatch30,
 #pragma warning restore 0618
-                _ => Array.Empty<byte>(),
+                _ => [],
             };
 
         public static byte[] CreateAlertFrame(SslProtocols version, TlsAlertDescription reason)
@@ -359,7 +359,7 @@ namespace System.Net.Security
                 return buffer;
             }
 
-            return Array.Empty<byte>();
+            return [];
         }
 
         private static bool TryParseHelloFrame(ReadOnlySpan<byte> sslHandshake, ref TlsFrameInfo info, ProcessingOptions options, HelloExtensionCallback? callback)
@@ -813,7 +813,7 @@ namespace System.Net.Security
 
         private static ReadOnlySpan<byte> SkipBytes(ReadOnlySpan<byte> bytes, int numberOfBytesToSkip)
         {
-            return (numberOfBytesToSkip < bytes.Length) ? bytes.Slice(numberOfBytesToSkip) : ReadOnlySpan<byte>.Empty;
+            return (numberOfBytesToSkip < bytes.Length) ? bytes.Slice(numberOfBytesToSkip) : [];
         }
 
         // Opaque type is of structure:
@@ -826,7 +826,7 @@ namespace System.Net.Security
             const int OpaqueTypeLengthSize = sizeof(byte);
             if (bytes.Length < OpaqueTypeLengthSize)
             {
-                return ReadOnlySpan<byte>.Empty;
+                return [];
             }
 
             byte length = bytes[0];
@@ -840,7 +840,7 @@ namespace System.Net.Security
             const int OpaqueTypeLengthSize = sizeof(ushort);
             if (bytes.Length < OpaqueTypeLengthSize)
             {
-                return ReadOnlySpan<byte>.Empty;
+                return [];
             }
 
             ushort length = BinaryPrimitives.ReadUInt16BigEndian(bytes);
