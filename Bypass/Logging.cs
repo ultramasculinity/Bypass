@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using static System.Net.Security.TlsFrameHelper;
 
 namespace Bypass
 {
@@ -17,13 +18,29 @@ namespace Bypass
             Console.ResetColor();
         }
 
-        public static void LogPayload(Span<byte> load)
+        public static void LogPayload(this Span<byte> load)
         {
-            Console.ForegroundColor = ConsoleColor.Magenta;
+            Console.ForegroundColor = ConsoleColor.Yellow;
+
             int min = Math.Min(load.Length, 20);
+
             for (int i = 0; i < min; i++)
             {
-                Console.Write(Convert.ToString(load[i]));
+                Console.Write($"{load[i]:X2} ");
+            }
+            Console.Write("...");
+            Console.WriteLine();
+            Console.ResetColor();
+        }
+        public static void LogPayload(this string load)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+
+            int min = Math.Min(load?.Length ?? 0, 20);
+
+            for (int i = 0; i < min; i++)
+            {
+                Console.Write($"{load[i]:X2} ");
             }
             Console.Write("...");
             Console.WriteLine();
@@ -36,5 +53,7 @@ namespace Bypass
             Console.WriteLine(log);
             Console.ResetColor();
         }
+
+
     }
 }

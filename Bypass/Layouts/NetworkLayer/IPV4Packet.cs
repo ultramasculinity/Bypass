@@ -29,11 +29,17 @@ namespace Bypass.Layouts.NetworkLayer
         public Span<byte> GetPayload()
         {
             int offset = Header.HeaderLength;
-            int length = Header.TotalLength - offset;
+            int totalLen = Header.TotalLength;
 
-            byte* ptr = _packetBuffer;
-            ptr += offset;
-            return new Span<byte>(ptr, length);
+            // Safety: IHL (offset) must be at least 20 bytes (value 5).
+            // Also ensure the header doesn't claim to be larger than the total packet.
+            if (offset < 20 || offset > totalLen)
+                return Span<byte>.Empty;
+
+            int length = totalLen - offset;
+
+            // The logic is now offset-safe and length-safe
+            return new Span<byte>(_packetBuffer + offset, length);
         }
 
         /// <summary>

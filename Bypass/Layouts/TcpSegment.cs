@@ -1,15 +1,40 @@
-﻿using System;
+﻿using Bypass.Layouts.NetworkLayer;
+using System;
 using System.Runtime.InteropServices;
 
 namespace Bypass.Layouts
 {
     public ref struct TcpSegment
     {
-        private readonly Span<byte> _segmentBuffer;
+        private const int KnownHeaderSize = 20;
+        public static bool TryParse(Span<byte> ipPayload, out TcpSegment segment)
+        {
+            segment = default;
+
+            // 1. Initial bounds check for minimum fixed header
+            if (ipPayload.Length < KnownHeaderSize)
+                return false;
+
+            // Create the segment to access the Data Offset (HeaderLength)
+            segment = new TcpSegment(ipPayload);
+            int headerLen = segment.Header.HeaderLength;
+
+            // 2. Validate HeaderLength is sane (between 20 and 60 bytes)
+            // and that the buffer is large enough to contain at least the header
+            if (headerLen < KnownHeaderSize || headerLen > 60 || ipPayload.Length < headerLen)
+            {
+                segment = default;
+                return false;
+            }
+
+            return true;
+        }
+
+        internal readonly Span<byte> _segmentBuffer;
 
         public readonly ref TcpHeader Header => ref MemoryMarshal.AsRef<TcpHeader>(_segmentBuffer);
 
-        public TcpSegment(Span<byte> tcpData)
+        private TcpSegment(Span<byte> tcpData)
         {
             _segmentBuffer = tcpData;
         }
@@ -28,5 +53,13 @@ namespace Bypass.Layouts
         }
 
         public readonly int PayloadLength => _segmentBuffer.Length - Header.HeaderLength;
+
+        public string GetConnectionId<T>(T networkPacket) where T :INetworkPacket
+        {
+            string from = networkPacket.GetSource();
+            string to = networkPacket.GetDestination();
+
+            return $"{from}:{this.Header.PortSrc}->{to}:{this.Header.PortDst}";
+        }
     }
 }

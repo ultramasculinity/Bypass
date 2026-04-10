@@ -362,7 +362,7 @@ namespace System.Net.Security
             return [];
         }
 
-        private static bool TryParseHelloFrame(ReadOnlySpan<byte> sslHandshake, ref TlsFrameInfo info, ProcessingOptions options, HelloExtensionCallback? callback)
+        public static bool TryParseHelloFrame(ReadOnlySpan<byte> sslHandshake, ref TlsFrameInfo info, ProcessingOptions options, HelloExtensionCallback? callback)
         {
             // https://tools.ietf.org/html/rfc6101#section-5.6
             // struct {
@@ -405,7 +405,7 @@ namespace System.Net.Security
                         TryParseServerHello(helloData.Slice(0, helloLength), ref info, options, callback);
         }
 
-        private static bool TryParseClientHello(ReadOnlySpan<byte> clientHello, ref TlsFrameInfo info, ProcessingOptions options, HelloExtensionCallback? callback)
+        public static bool TryParseClientHello(ReadOnlySpan<byte> clientHello, ref TlsFrameInfo info, ProcessingOptions options, HelloExtensionCallback? callback)
         {
             // Basic structure: https://tools.ietf.org/html/rfc6101#section-5.6.1.2
             // Extended structure: https://tools.ietf.org/html/rfc3546#section-2.1
@@ -844,6 +844,7 @@ namespace System.Net.Security
             }
 
             ushort length = BinaryPrimitives.ReadUInt16BigEndian(bytes);
+            ushort temp = BinaryPrimitives.ReadUInt16LittleEndian(bytes);
             int totalBytes = OpaqueTypeLengthSize + length;
 
             return SkipBytes(bytes, totalBytes);
