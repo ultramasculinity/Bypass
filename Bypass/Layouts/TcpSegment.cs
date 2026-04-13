@@ -1,5 +1,4 @@
 ﻿using Bypass.Layouts.NetworkLayer;
-using System;
 using System.Runtime.InteropServices;
 
 namespace Bypass.Layouts
@@ -54,12 +53,19 @@ namespace Bypass.Layouts
 
         public readonly int PayloadLength => _segmentBuffer.Length - Header.HeaderLength;
 
-        public string GetConnectionId<T>(T networkPacket) where T :INetworkPacket
+        public string GetConnectionId<T>(T networkPacket) where T : INetworkPacket
         {
             string from = networkPacket.GetSource();
             string to = networkPacket.GetDestination();
 
             return $"{from}:{this.Header.PortSrc}->{to}:{this.Header.PortDst}";
+        }
+
+        public string GetReverseConnectionId<T>(T networkPacket) where T : INetworkPacket
+        {
+            string from = networkPacket.GetSource();
+            string to = networkPacket.GetDestination();
+            return $"{to}:{this.Header.PortDst}->{from}:{this.Header.PortSrc}";
         }
     }
 }

@@ -4,10 +4,11 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Security;
 using System.Security.Authentication;
 using System.Text;
 
-namespace System.Net.Security
+namespace Bypass.Layouts
 {
     // SSL3/TLS protocol frames definitions.
     internal enum TlsContentType : byte
@@ -314,20 +315,19 @@ namespace System.Net.Security
             return true;
         }
 
-        private static byte[] CreateProtocolVersionAlert(SslProtocols version) =>
-            version switch
-            {
-                SslProtocols.Tls13 => s_protocolMismatch13,
-                SslProtocols.Tls12 => s_protocolMismatch12,
+        private static byte[] CreateProtocolVersionAlert(SslProtocols version) => version switch
+        {
+            SslProtocols.Tls13 => s_protocolMismatch13,
+            SslProtocols.Tls12 => s_protocolMismatch12,
 #pragma warning disable SYSLIB0039 // TLS 1.0 and 1.1 are obsolete
-                SslProtocols.Tls11 => s_protocolMismatch11,
-                SslProtocols.Tls => s_protocolMismatch10,
+            SslProtocols.Tls11 => s_protocolMismatch11,
+            SslProtocols.Tls => s_protocolMismatch10,
 #pragma warning restore SYSLIB0039
 #pragma warning disable 0618
-                SslProtocols.Ssl3 => s_protocolMismatch30,
+            SslProtocols.Ssl3 => s_protocolMismatch30,
 #pragma warning restore 0618
-                _ => [],
-            };
+            _ => [],
+        };
 
         public static byte[] CreateAlertFrame(SslProtocols version, TlsAlertDescription reason)
         {
@@ -750,22 +750,19 @@ namespace System.Net.Security
             return true;
         }
 
-        private static SslProtocols TlsMinorVersionToProtocol(byte value)
+        private static SslProtocols TlsMinorVersionToProtocol(byte value) => value switch
         {
-            return value switch
-            {
-                4 => SslProtocols.Tls13,
-                3 => SslProtocols.Tls12,
+            4 => SslProtocols.Tls13,
+            3 => SslProtocols.Tls12,
 #pragma warning disable SYSLIB0039 // TLS 1.0 and 1.1 are obsolete
-                2 => SslProtocols.Tls11,
-                1 => SslProtocols.Tls,
+            2 => SslProtocols.Tls11,
+            1 => SslProtocols.Tls,
 #pragma warning restore SYSLIB0039
 #pragma warning disable 0618
-                0 => SslProtocols.Ssl3,
+            0 => SslProtocols.Ssl3,
 #pragma warning restore 0618
-                _ => SslProtocols.None,
-            };
-        }
+            _ => SslProtocols.None,
+        };
 
         private static string? DecodeString(ReadOnlySpan<byte> bytes)
         {
@@ -806,15 +803,9 @@ namespace System.Net.Security
             }
         }
 
-        private static int ReadUInt24BigEndian(ReadOnlySpan<byte> bytes)
-        {
-            return (bytes[0] << 16) | (bytes[1] << 8) | bytes[2];
-        }
+        private static int ReadUInt24BigEndian(ReadOnlySpan<byte> bytes) => (bytes[0] << 16) | (bytes[1] << 8) | bytes[2];
 
-        private static ReadOnlySpan<byte> SkipBytes(ReadOnlySpan<byte> bytes, int numberOfBytesToSkip)
-        {
-            return (numberOfBytesToSkip < bytes.Length) ? bytes.Slice(numberOfBytesToSkip) : [];
-        }
+        private static ReadOnlySpan<byte> SkipBytes(ReadOnlySpan<byte> bytes, int numberOfBytesToSkip) => (numberOfBytesToSkip < bytes.Length) ? bytes.Slice(numberOfBytesToSkip) : [];
 
         // Opaque type is of structure:
         //   - length (minimum number of bytes to hold the max value)
