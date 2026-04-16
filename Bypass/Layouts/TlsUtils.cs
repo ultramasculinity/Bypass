@@ -772,7 +772,7 @@ namespace Bypass.Layouts
             _ => SslProtocols.None,
         };
 
-        private static string? DecodeString(ReadOnlySpan<byte> bytes, out byte* pointer)
+        internal static string? DecodeString(ReadOnlySpan<byte> bytes, out byte* pointer)
         {
             pointer = null;
             // https://tools.ietf.org/html/rfc3546#section-3.1

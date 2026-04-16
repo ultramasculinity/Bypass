@@ -1,11 +1,12 @@
 ﻿using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
+using System.Runtime.CompilerServices;
 using WinDivertWrapper;
 using static Bypass.Layouts.TlsFrameHelper;
 
 namespace Bypass.ChainOfResp
 {
-    internal class TcpResetResistance(IChainProcessor? next) : IChainProcessor
+    internal unsafe class TcpResetResistance(IChainProcessor? next) : IChainProcessor
     {
         private readonly TimeSpan _trashhold = TimeSpan.FromMilliseconds(10);
         private readonly IChainProcessor? _next = next;
@@ -53,24 +54,38 @@ namespace Bypass.ChainOfResp
                 }
                 else
                 {
-                    SplitAndSend(tlsPaylaod);
+                    SplitAndSend(tlsPaylaod, typeof(T) == typeof(IPV4Packet), val.seq.Seq);
                 }
             }
 
             this._next?.Process(packet, ref _params);
         }
 
-        public void SplitAndSend(Span<byte> fullTlsData)
+        public void SplitAndSend(Span<byte> fullTlsData,bool isV4Transport, uint seqNum, WinDivertParameters _params)
         {
             TlsFrameInfo info = default;
             if (!TryGetFrameInfo(fullTlsData, ref info, ProcessingOptions.All, default))
             {
                 "Failed to parse tlc client hello".Alert();
+                return;
             }
-            else
+
+            info.TargetName.LogPayload();
+            if(seqNum == 0)
             {
-                info.TargetName.LogPayload();
+                "sequence num is zero".Alert();
             }
+
+            byte* start = (byte*)Unsafe.AsPointer(ref fullTlsData[0]);
+            byte* sni = info.TargetNamePointer;
+            byte* end = start + fullTlsData.Length;
+
+            ($"tls payload start 0x{(ulong)start:X} \n" +
+             $"sni start at      0x{(ulong)sni:X} \n" +
+             $"sni ends at       0x{(ulong)(sni + info.TargetName.Length):X} \n" +
+             $"tls payload ends  0x{(ulong)end:X}").LogPayload();
+
+            
         }
     }
 }
