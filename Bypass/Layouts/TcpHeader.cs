@@ -11,38 +11,47 @@ namespace Bypass.Layouts
         public uint SequenceNumber;    // Big-Endian
         public uint AckNumber;         // Big-Endian
 
-        // Byte 12: [Offset (4b)][Reserved (3b)][NS (1b)]
-        // Byte 13: [CWR][ECE][URG][ACK][PSH][RST][SYN][FIN]
-        private readonly ushort _offsetAndFlags;
+        // Byte 12: [Offset (4b)] [Reserved (3b)] [AE/NS (1b)]
+        private readonly byte _offsetReservedAE;
+
+        // Byte 13: [CWR] [ECE] [URG] [ACK] [PSH] [RST] [SYN] [FIN]
+        private readonly byte _flags;
 
         public ushort WindowSize;      // Big-Endian
         public ushort Checksum;
         public ushort UrgentPointer;
 
-        // --- HELPER PROPERTIES ---
-
+        // --- CORE PROPERTIES ---
         public readonly ushort PortSrc => BinaryPrimitives.ReverseEndianness(SourcePort);
         public readonly ushort PortDst => BinaryPrimitives.ReverseEndianness(DestPort);
-
         public readonly uint Seq => BinaryPrimitives.ReverseEndianness(SequenceNumber);
         public readonly uint Ack => BinaryPrimitives.ReverseEndianness(AckNumber);
+        public readonly int HeaderLength => (_offsetReservedAE >> 4) * 4;
 
-        /// <summary>
-        /// Total length of the TCP Header in bytes (Data Offset * 4).
-        /// </summary>
-        public readonly int HeaderLength
+        // --- FLAG CHECKING ---
+
+        // Byte 12 Bits
+        public readonly bool IsReservedSet => (_offsetReservedAE & 0x0E) != 0; // Check the 3 reserved bits
+        public readonly bool IsAE => (_offsetReservedAE & 0x01) != 0;        // Accurate ECN / NS bit
+
+        // Byte 13 Bits
+        public readonly bool IsCwr => (_flags & 0x80) != 0;
+        public readonly bool IsEce => (_flags & 0x40) != 0;
+        public readonly bool IsUrg => (_flags & 0x20) != 0;
+        public readonly bool IsAck => (_flags & 0x10) != 0;
+        public readonly bool IsPsh => (_flags & 0x08) != 0;
+        public readonly bool IsRst => (_flags & 0x04) != 0;
+        public readonly bool IsSyn => (_flags & 0x02) != 0;
+        public readonly bool IsFin => (_flags & 0x01) != 0;
+        public unsafe void WriteSequenceNumber(Span<byte> tcpStart, uint newSeq)
         {
-            get
-            {
-                // The offset is the high 4 bits of the first byte of this 16-bit field.
-                // In a Big-Endian wire, Byte 12 is the "High" byte.
-                byte offsetByte = (byte)(_offsetAndFlags & 0xFF);
-                return (offsetByte >> 4) * 4;
-            }
+            // Sequence number is at offset 4 in the TCP header
+            BinaryPrimitives.WriteUInt32BigEndian(tcpStart.Slice(4, 4), newSeq);
         }
 
-        public readonly bool IsRst => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0004) != 0;
-        public readonly bool IsAck => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0010) != 0;
-        public readonly bool IsSyn => (BinaryPrimitives.ReverseEndianness(_offsetAndFlags) & 0x0002) != 0;
+        /// <summary>
+        /// Returns the full 12-bit flags value as seen in Wireshark (e.g., 0xF04).
+        /// </summary>
+        public readonly ushort RawFlags => (ushort)(((_offsetReservedAE & 0x0F) << 8) | _flags);
     }
 }

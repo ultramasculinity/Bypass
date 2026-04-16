@@ -5,6 +5,9 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Security;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Text;
 
@@ -93,7 +96,7 @@ namespace Bypass.Layouts
         public override readonly string ToString() => $"{Version}:{Type}[{Length}]";
     }
 
-    internal static class TlsFrameHelper
+    internal static unsafe class TlsFrameHelper
     {
         public const int HeaderSize = 5;
 
@@ -122,6 +125,7 @@ namespace Bypass.Layouts
             public TlsHandshakeType HandshakeType;
             public SslProtocols SupportedVersions;
             public string TargetName;
+            public byte* TargetNamePointer;
             public ApplicationProtocolInfo ApplicationProtocols;
             public TlsAlertDescription AlertDescription;
             public byte[]? RawApplicationProtocols;
@@ -518,12 +522,13 @@ namespace Bypass.Layouts
                 if (extensionType == ExtensionType.ServerName && (options == ProcessingOptions.All ||
                    (options & ProcessingOptions.ServerName) == ProcessingOptions.ServerName))
                 {
-                    if (!TryGetSniFromServerNameList(extensionData, out string? sni))
+                    if (!TryGetSniFromServerNameList(extensionData, out string? sni, out byte* pointer))
                     {
                         return false;
                     }
 
                     info.TargetName = sni!;
+                    info.TargetNamePointer = pointer;
                 }
                 else if (extensionType == ExtensionType.SupportedVersions && (options == ProcessingOptions.All ||
                           (options & ProcessingOptions.Versions) == ProcessingOptions.Versions))
@@ -560,7 +565,7 @@ namespace Bypass.Layouts
             return isComplete;
         }
 
-        private static bool TryGetSniFromServerNameList(ReadOnlySpan<byte> serverNameListExtension, out string? sni)
+        private static bool TryGetSniFromServerNameList(ReadOnlySpan<byte> serverNameListExtension, out string? sni, out byte* pointer)
         {
             // https://tools.ietf.org/html/rfc3546#section-3.1
             // struct {
@@ -569,6 +574,7 @@ namespace Bypass.Layouts
             // ServerNameList is an opaque type (length of sufficient size for max data length is prepended)
             const int ServerNameListOffset = sizeof(ushort);
             sni = null;
+            pointer = null;
 
             if (serverNameListExtension.Length < ServerNameListOffset)
             {
@@ -585,12 +591,13 @@ namespace Bypass.Layouts
 
             ReadOnlySpan<byte> serverName = serverNameList.Slice(0, serverNameListLength);
 
-            sni = GetSniFromServerName(serverName, out bool invalid);
+            sni = GetSniFromServerName(serverName, out bool invalid, out pointer);
             return !invalid;
         }
 
-        private static string? GetSniFromServerName(ReadOnlySpan<byte> serverName, out bool invalid)
+        private static string? GetSniFromServerName(ReadOnlySpan<byte> serverName, out bool invalid, out byte* pointer)
         {
+            pointer = null;
             // https://tools.ietf.org/html/rfc3546#section-3.1
             // struct {
             //     NameType name_type;
@@ -616,11 +623,12 @@ namespace Bypass.Layouts
                 return null;
             }
 
-            return GetSniFromHostNameStruct(hostNameStruct, out invalid);
+            return GetSniFromHostNameStruct(hostNameStruct, out invalid, out pointer);
         }
 
-        private static string? GetSniFromHostNameStruct(ReadOnlySpan<byte> hostNameStruct, out bool invalid)
+        private static string? GetSniFromHostNameStruct(ReadOnlySpan<byte> hostNameStruct, out bool invalid, out byte* pointer)
         {
+            pointer = null;
             // https://tools.ietf.org/html/rfc3546#section-3.1
             // HostName is an opaque type (length of sufficient size for max data length is prepended)
             const int HostNameLengthOffset = 0;
@@ -641,7 +649,7 @@ namespace Bypass.Layouts
             }
 
             invalid = false;
-            return DecodeString(hostName);
+            return DecodeString(hostName, out pointer);
         }
 
         private static bool TryGetSupportedVersionsFromExtension(ReadOnlySpan<byte> extensionData, out SslProtocols protocols)
@@ -764,8 +772,9 @@ namespace Bypass.Layouts
             _ => SslProtocols.None,
         };
 
-        private static string? DecodeString(ReadOnlySpan<byte> bytes)
+        private static string? DecodeString(ReadOnlySpan<byte> bytes, out byte* pointer)
         {
+            pointer = null;
             // https://tools.ietf.org/html/rfc3546#section-3.1
             // Per spec:
             //   If the hostname labels contain only US-ASCII characters, then the
@@ -794,6 +803,9 @@ namespace Bypass.Layouts
 
             try
             {
+                byte* ptr = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(bytes));
+                pointer = ptr;
+
                 return s_idnMapping.GetUnicode(idnEncodedString);
             }
             catch (ArgumentException)

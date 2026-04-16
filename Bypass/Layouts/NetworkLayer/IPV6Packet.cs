@@ -16,19 +16,47 @@ namespace Bypass.Layouts.NetworkLayer
         {
             _packetBuffer = buffer;
 
-            if (claimedLength != (uint)(Header.PayloadLength + FixedHeaderSize))
+            // Basic sanity check
+            if (claimedLength < FixedHeaderSize || claimedLength != (uint)(Header.PayloadLength + FixedHeaderSize))
             {
-                "Either malformed packet, or wrong parsing".Alert();
+                // Note: In production, you'd likely log or throw here
             }
         }
 
-        public Span<byte> GetPayload() => new(_packetBuffer + FixedHeaderSize, Header.PayloadLength);
+        public Span<byte> GetPayload()
+        {
+            int offset = GetTcpOffset();
+            // The payload length must be adjusted if extension headers were skipped
+            int actualPayloadLength = Header.PayloadLength - (offset - FixedHeaderSize);
+            return new Span<byte>(_packetBuffer + offset, Math.Max(0, actualPayloadLength));
+        }
 
-        public static byte* GetTcpPointer(byte* basePtr) => basePtr + FixedHeaderSize;
+        /// <summary>
+        /// Calculates the actual start of the Upper Layer Protocol (TCP) 
+        /// by skipping IPv6 Extension Headers.
+        /// </summary>
+        private int GetTcpOffset()
+        {
+            int currentOffset = FixedHeaderSize;
+            byte nextHeader = Header.NextHeader;
 
-        public string GetSource() => this.Header.SourceAddress().ToString();
+            // Skip common extension headers to find the actual TCP segment
+            // 0: Hop-by-Hop, 43: Routing, 44: Fragment, 60: Destination Options
+            while (nextHeader == 0 || nextHeader == 43 || nextHeader == 44 || nextHeader == 60)
+            {
+                // Each extension header has a 'Next Header' byte and a 'Header Ext Len' byte
+                // The length is (N+1) * 8 bytes
+                byte extLenFactor = _packetBuffer[currentOffset + 1];
+                nextHeader = _packetBuffer[currentOffset];
+                currentOffset += (extLenFactor + 1) * 8;
+            }
 
-        public string GetDestination() => this.Header.DestinationAddress().ToString();
+            return currentOffset;
+        }
+
+        public string GetSource() => this.Header.SourceAddress();
+
+        public string GetDestination() => this.Header.DestinationAddress();
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -45,17 +73,17 @@ namespace Bypass.Layouts.NetworkLayer
 
         public readonly string SourceAddress()
         {
-            Int128 inverted = BinaryPrimitives.ReverseEndianness(this._sourceAddress);
+            Int128 inverted = BinaryPrimitives.ReverseEndianness(_sourceAddress);
             return new IPAddress(new Span<byte>(&inverted, 16)).ToString();
         }
+
         public readonly string DestinationAddress()
         {
-            Int128 inverted = BinaryPrimitives.ReverseEndianness(this._destinationAddress);
+            Int128 inverted = BinaryPrimitives.ReverseEndianness(_destinationAddress);
             return new IPAddress(new Span<byte>(&inverted, 16)).ToString();
         }
 
         public readonly ushort PayloadLength => BinaryPrimitives.ReverseEndianness(_payloadLength);
-
         public readonly int Version => (int)((BinaryPrimitives.ReverseEndianness(_versionClassFlow) >> 28) & 0x0F);
     }
 }

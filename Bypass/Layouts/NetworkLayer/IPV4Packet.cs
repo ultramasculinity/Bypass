@@ -12,10 +12,10 @@ namespace Bypass.Layouts.NetworkLayer
         public IPV4Packet(byte* buffer, uint claimedLength)
         {
             _packetBuffer = buffer;
-            if(claimedLength != this.Header.TotalLength)
-            {
-                "Either malformed packet, or wrong parsing".Alert();
-            }
+            //if(claimedLength != this.Header.TotalLength)
+            //{
+            //    "Either malformed packet, or wrong parsing".Alert();
+            //}
         }
         public readonly ref IPv4Header Header => ref Unsafe.AsRef<IPv4Header>(_packetBuffer);
 

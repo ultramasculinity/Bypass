@@ -1,7 +1,7 @@
 ﻿using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
-using System.Diagnostics;
 using WinDivertWrapper;
+using static Bypass.Layouts.TlsFrameHelper;
 
 namespace Bypass.ChainOfResp
 {
@@ -10,7 +10,13 @@ namespace Bypass.ChainOfResp
         private readonly TimeSpan _trashhold = TimeSpan.FromMilliseconds(10);
         private readonly IChainProcessor? _next = next;
 
-        private Dictionary<string, long> waitingForHandshake = [];
+        private Dictionary<string, (TcpSequense seq, byte[] data)> waitingForHandshake = [];
+        private struct TcpSequense
+        {
+            public uint Seq;
+            public uint ExpectedSeq;
+        }
+
         public void Process<T>(T packet, ref WinDivertParameters _params) where T : INetworkPacket
         {
             Span<byte> payload = packet.GetPayload();
@@ -18,36 +24,53 @@ namespace Bypass.ChainOfResp
             {
                 throw new InvalidOperationException("Only TCP packets expected");
             }
+            string connectionId = segment.GetConnectionId(packet);
+            Span<byte> tlsPaylaod = segment.GetPayload();
 
-            if (_params.Address.Outbound)
+            if (waitingForHandshake.TryGetValue(connectionId, out (TcpSequense seq, byte[] data) val)
+                && val.seq.ExpectedSeq == segment.Header.Seq)
             {
-                Span<byte> tlsPaylaod = segment.GetPayload();
-                TlsFrameHeader header = new();
+                tlsPaylaod.CopyTo(val.data.AsSpan(val.data.Length - tlsPaylaod.Length));
+                tlsPaylaod = val.data;
+                waitingForHandshake.Remove(connectionId);
+            }
 
-                if (tlsPaylaod.Length >= 9
-                    && TlsFrameHelper.TryGetFrameHeader(tlsPaylaod, ref header)
-                    && header.Type == TlsContentType.Handshake
-                    && (TlsHandshakeType)tlsPaylaod[5] == TlsHandshakeType.ClientHello)
+            TlsFrameHeader header = new();
+
+
+            if (tlsPaylaod.Length >= 9
+                && (TlsHandshakeType)tlsPaylaod[5] == TlsHandshakeType.ClientHello
+                && TryGetFrameHeader(tlsPaylaod, ref header)
+                && header.Type == TlsContentType.Handshake)
+            {
+                if (tlsPaylaod.Length < header.Length)
                 {
-                    waitingForHandshake[segment.GetReverseConnectionId(packet)] = Stopwatch.GetTimestamp();
-                    packet.LogPath();
-                    Console.WriteLine("added to dictionary.");
+                    byte[] storage = new byte[header.Length];
+                    tlsPaylaod.CopyTo(storage);
+                    uint expectedSequenceNumber = (uint)(segment.Header.Seq + tlsPaylaod.Length);
+                    waitingForHandshake[connectionId] =
+                        (new TcpSequense { Seq = segment.Header.Seq, ExpectedSeq = expectedSequenceNumber }, storage);
                 }
+                else
+                {
+                    SplitAndSend(tlsPaylaod);
+                }
+            }
+
+            this._next?.Process(packet, ref _params);
+        }
+
+        public void SplitAndSend(Span<byte> fullTlsData)
+        {
+            TlsFrameInfo info = default;
+            if (!TryGetFrameInfo(fullTlsData, ref info, ProcessingOptions.All, default))
+            {
+                "Failed to parse tlc client hello".Alert();
             }
             else
             {
-                string id = segment.GetConnectionId(packet);
-                if (waitingForHandshake.TryGetValue(id, out long time))
-                {
-                    waitingForHandshake.Remove(id);
-                    if(segment.Header.IsRst /*&& Stopwatch.GetElapsedTime(time) < _trashhold*/)
-                    {
-                        Console.WriteLine("reser ingored");
-                        return;
-                    }
-                }
+                info.TargetName.LogPayload();
             }
-            this._next?.Process(packet, ref _params);
         }
     }
 }

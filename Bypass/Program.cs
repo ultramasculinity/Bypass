@@ -1,10 +1,8 @@
 ﻿using Bypass;
 using Bypass.ChainOfResp;
-using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
 using System.Runtime.InteropServices;
 using WinDivertWrapper;
-using static Bypass.Layouts.TlsFrameHelper;
 
 unsafe class Program
 {
@@ -18,7 +16,7 @@ unsafe class Program
         Console.Title = "TLS SNI AUDITOR v1.0";
         Console.WriteLine("--- TLS SNI SNIFFER (v4/v6) ---");
 
-        string filter = "(inbound and tcp) or (outbound and tcp and tcp.PayloadLength > 0)";
+        string filter = "outbound and tcp and tcp.PayloadLength > 0";
         _handle = WinDivertNative.WinDivertOpen(filter, WinDivertLayer.Network, 0, WinDivertFlags.None);
 
         if (_handle == IntPtr.Zero || (long)_handle == -1)
@@ -26,6 +24,9 @@ unsafe class Program
             Console.WriteLine("[-] CRITICAL: Admin rights required.");
             return;
         }
+
+        StartLogging();
+
         IChainProcessor _cp = SetupChain();
 
         packetBuffer = Marshal.AllocHGlobal((int)bufferSize);
@@ -38,31 +39,28 @@ unsafe class Program
 
         try
         {
-            while (_running)
+            while (_running && WinDivertNative.WinDivertRecv(_handle, packetBuffer, bufferSize, out uint recvLen, ref addr))
             {
-                if (WinDivertNative.WinDivertRecv(_handle, packetBuffer, bufferSize, out uint recvLen, ref addr))
-                {
-                    byte* pointer = (byte*)packetBuffer.ToPointer();
+                byte* pointer = (byte*)packetBuffer.ToPointer();
 
-                    byte version = (byte)(pointer[0] >> 4);
-                    _params.PacketLength = recvLen;
-                    _params.Address = ref addr;// claryfy
-                    if (version == 4)
-                    {
-                        IPV4Packet ipv4 = new(pointer, recvLen);
-                        _cp.Process(ipv4,ref _params);
-                    }
-                    else if (version == 6)
-                    {
-                        IPV6Packet ipv6 = new(pointer, recvLen);
-                        _cp.Process(ipv6,ref _params);
-                    }
-                    else
-                    {
-                        Console.ForegroundColor = ConsoleColor.Red;
-                        Console.WriteLine($"Invalid parsing happened.");
-                        Console.ResetColor();
-                    }
+                byte version = (byte)(pointer[0] >> 4);
+                _params.PacketLength = recvLen;
+                _params.Address = ref addr;// claryfy
+                if (version == 4)
+                {
+                    IPV4Packet ipv4 = new(pointer, recvLen);
+                    _cp.Process(ipv4, ref _params);
+                }
+                else if (version == 6)
+                {
+                    IPV6Packet ipv6 = new(pointer, recvLen);
+                    _cp.Process(ipv6, ref _params);
+                }
+                else
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine($"Invalid parsing happened.");
+                    Console.ResetColor();
                 }
             }
         }
@@ -71,6 +69,23 @@ unsafe class Program
             Marshal.FreeHGlobal(packetBuffer);
             WinDivertNative.WinDivertClose(_handle);
         }
+    }
+
+    private static void StartLogging()
+    {
+        ThreadPool.QueueUserWorkItem(a =>
+        {
+            while (true)
+            {
+                while (Logging._logs.TryDequeue(out (ConsoleColor color, string log) item))
+                {
+                    Console.ForegroundColor = item.color;
+                    Console.WriteLine(item.log);
+                    Console.WriteLine();
+                }
+                Thread.Sleep(100);
+            }
+        });
     }
 
     private static IChainProcessor SetupChain()
