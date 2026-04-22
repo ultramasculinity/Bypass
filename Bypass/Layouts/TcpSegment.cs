@@ -97,7 +97,14 @@ namespace Bypass.Layouts
 
         public readonly ushort PortSrc => BinaryPrimitives.ReverseEndianness(SourcePort);
         public readonly ushort PortDst => BinaryPrimitives.ReverseEndianness(DestPort);
-        public readonly uint Seq => BinaryPrimitives.ReverseEndianness(SequenceNumber);
+        public uint Seq
+        {
+            get => BinaryPrimitives.ReverseEndianness(SequenceNumber);
+            set
+            {
+                this.SequenceNumber = BinaryPrimitives.ReverseEndianness(value);
+            }
+        }
         public readonly uint Ack => BinaryPrimitives.ReverseEndianness(AckNumber);
         public readonly int HeaderLength => (_offsetReservedAE >> 4) * 4;
 

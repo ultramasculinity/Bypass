@@ -9,7 +9,6 @@ namespace Bypass.ChainOfResp
 {
     internal unsafe class TcpResetResistance(IChainProcessor? next) : IChainProcessor
     {
-        private readonly TimeSpan _trashhold = TimeSpan.FromMilliseconds(10);
         private readonly IChainProcessor? _next = next;
 
         private readonly Dictionary<string, (TcpSequense seq, byte[] data)> waitingForHandshake = [];
@@ -92,7 +91,12 @@ namespace Bypass.ChainOfResp
             byte* packetPtr = lastPacket.GetAddress();
 
             Buffer.MemoryCopy(packetPtr, Unsafe.AsPointer(ref firstIpPacketBuffer[0]), networkPlusTransportLayerSize, networkPlusTransportLayerSize);
+            Buffer.MemoryCopy(Unsafe.AsPointer(ref firstHalfHandhake[0]), Unsafe.AsPointer(ref firstIpPacketBuffer[networkPlusTransportLayerSize]),
+                firstHalfHandhake.Length, firstHalfHandhake.Length);
+
             Buffer.MemoryCopy(packetPtr, Unsafe.AsPointer(ref secondIpPacketBuffer[0]), networkPlusTransportLayerSize, networkPlusTransportLayerSize);
+            Buffer.MemoryCopy(Unsafe.AsPointer(ref secondHalfHandhake[0]), Unsafe.AsPointer(ref secondIpPacketBuffer[networkPlusTransportLayerSize]),
+                secondHalfHandhake.Length, secondHalfHandhake.Length);
 
             T firstIpPacket = default;
             firstIpPacket.Initialize((byte*)Unsafe.AsPointer(ref firstIpPacketBuffer[0]), (uint)networkPlusTransportLayerSize);
@@ -111,11 +115,32 @@ namespace Bypass.ChainOfResp
             {
                 "Failed To parse TcpSegment1".Alert();
             }
+
             if (!TcpSegment.TryParse(payload2, out TcpSegment segment2))
             {
                 "Failed To parse TcpSegment2".Alert();
             }
 
+            segment1.Header.Seq = seq;
+
+            segment2.Header.Seq = seq + (uint)payload1.Length;
+
+            //byte[] check = new byte[segment1.PayloadLength + segment2.PayloadLength];
+            //segment1.GetPayload().CopyTo(check);
+            //segment2.GetPayload().CopyTo(check.AsSpan(segment1.PayloadLength));
+
+
+            //if (check.Length != fullTlsData.Length)
+            //{
+            //    "Shit is happened".Alert();
+            //}
+            //for (int i = 0; i < check.Length; i++)
+            //{
+            //    if (check[i] != fullTlsData[i])
+            //    {
+            //        $"wooopsy at position {i} check[i] -> {check[i]}  and fullTlsData[i] -> {fullTlsData[i]}".Alert();
+            //    }
+            //}
 
 
             #endregion
