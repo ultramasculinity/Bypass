@@ -5,25 +5,34 @@ using System.Runtime.InteropServices;
 
 namespace Bypass.Layouts.NetworkLayer
 {
-    public unsafe readonly struct IPV4Packet : INetworkPacket
+    public unsafe struct IPV4Packet : INetworkPacket
     {
-        private readonly byte* _packetBuffer;
+        internal static Dictionary<uint, string> _ipV4Cache = new();
 
         public IPV4Packet(byte* buffer, uint claimedLength)
         {
-            _packetBuffer = buffer;
-            //if(claimedLength != this.Header.TotalLength)
-            //{
-            //    "Either malformed packet, or wrong parsing".Alert();
-            //}
+            Initialize(buffer, claimedLength, true);
         }
+
+        public unsafe void Initialize(byte* buffer, uint claimedLength, bool lengthChek = false)
+        {
+            this._packetBuffer = buffer;
+
+            if (lengthChek &&  claimedLength != Header.TotalLength)
+            {
+                "IP packet size, differs from claimed by WinDivert".Alert();
+            }
+        }
+
+        internal byte* _packetBuffer;
+
         public readonly ref IPv4Header Header => ref Unsafe.AsRef<IPv4Header>(_packetBuffer);
 
-        public Span<byte> GetPayload()
+        public readonly Span<byte> GetPayload()
         {
             int offset = Header.HeaderLength;
             int totalLen = Header.TotalLength;
-            
+
             if (offset < 20 || offset > totalLen)
                 return Span<byte>.Empty;
 
@@ -32,11 +41,26 @@ namespace Bypass.Layouts.NetworkLayer
             return new Span<byte>(_packetBuffer + offset, length);
         }
 
-        public readonly unsafe byte* GetTcpPointer(byte* basePtr) => basePtr + Header.HeaderLength;
+        public readonly string GetSource() => this.Header.SourceIpString;
 
-        public string GetSource() => this.Header.SourceIpString;
+        public readonly string GetDestination() => this.Header.DestIpString;
 
-        public string GetDestination() => this.Header.DestIpString;
+        public readonly byte[] Capture()
+        {
+            byte[] data = new byte[Header.HeaderLength];
+            Buffer.MemoryCopy(this._packetBuffer, Unsafe.AsPointer(ref data[0]), Header.HeaderLength, Header.HeaderLength);
+            return data;
+        }
+
+        public readonly int GetHeaderLength() => Header.HeaderLength;
+
+        public readonly unsafe byte* GetAddress() => this._packetBuffer;
+
+        public readonly void SetPayloadLength(ushort length)
+        {
+            int dick = this.Header.HeaderLength + length;
+            this.Header.TotalLength = (ushort)dick;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -62,9 +86,9 @@ namespace Bypass.Layouts.NetworkLayer
 
         public uint DestIp;
 
-        public readonly string SourceIpString => new IPAddress(SourceIp).ToString();
+        public readonly string SourceIpString => IPV4Packet._ipV4Cache.TryGetValue(SourceIp, out var result) ? result : IPV4Packet._ipV4Cache[SourceIp] = new IPAddress(SourceIp).ToString();
 
-        public readonly string DestIpString => new IPAddress(DestIp).ToString();
+        public readonly string DestIpString => IPV4Packet._ipV4Cache.TryGetValue(DestIp, out var result) ? result : IPV4Packet._ipV4Cache[DestIp] = new IPAddress(DestIp).ToString();
 
         public void SetTotalLength(ushort value) => _totalLength = BinaryPrimitives.ReverseEndianness(value);
 
@@ -72,7 +96,14 @@ namespace Bypass.Layouts.NetworkLayer
 
         public readonly int HeaderLength => (_versionAndIhl & 0x0F) * 4;
 
-        public readonly ushort TotalLength => BinaryPrimitives.ReverseEndianness(_totalLength);
+        public ushort TotalLength
+        {
+            readonly get => BinaryPrimitives.ReverseEndianness(_totalLength);
+            set
+            {
+                this._totalLength = BinaryPrimitives.ReverseEndianness(value);
+            }
+        }
 
         public readonly bool DontFragment => (BinaryPrimitives.ReverseEndianness(_flagsAndOffset) & 0x4000) != 0;
     }

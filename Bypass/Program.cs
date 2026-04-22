@@ -13,9 +13,10 @@ unsafe class Program
 
     static void Main(string[] args)
     {
-        Console.Title = "TLS SNI AUDITOR v1.0";
-        Console.WriteLine("--- TLS SNI SNIFFER (v4/v6) ---");
+        while (!GC.TryStartNoGCRegion(100_000_000)) ; // think about better approach.
 
+        Console.Title = "TLS SNI AUDITOR v1.0";
+        Console.WriteLine("--- TLS SNI SNIFFER (v4/v6) ---");        
         string filter = "outbound and tcp and tcp.PayloadLength > 0";
         _handle = WinDivertNative.WinDivertOpen(filter, WinDivertLayer.Network, 0, WinDivertFlags.None);
 
@@ -26,7 +27,6 @@ unsafe class Program
         }
 
         StartLogging();
-
         IChainProcessor _cp = SetupChain();
 
         packetBuffer = Marshal.AllocHGlobal((int)bufferSize);
@@ -46,15 +46,17 @@ unsafe class Program
                 byte version = (byte)(pointer[0] >> 4);
                 _params.PacketLength = recvLen;
                 _params.Address = ref addr;// claryfy
+
+                //$"0x{(ulong)pointer:X}".LogPayload();
                 if (version == 4)
                 {
                     IPV4Packet ipv4 = new(pointer, recvLen);
-                    _cp.Process(ipv4, ref _params);
+                    _cp.Process(ref ipv4, ref _params);
                 }
                 else if (version == 6)
                 {
                     IPV6Packet ipv6 = new(pointer, recvLen);
-                    _cp.Process(ipv6, ref _params);
+                    _cp.Process(ref ipv6, ref _params);
                 }
                 else
                 {
@@ -88,11 +90,11 @@ unsafe class Program
         });
     }
 
-    private static IChainProcessor SetupChain()
+    private static TcpResetResistance SetupChain()
     {
         StandardSender sender = new(default);
 
-        TcpResetResistance resist = new TcpResetResistance(sender);
+        TcpResetResistance resist = new(sender);
         return resist;
     }
 }

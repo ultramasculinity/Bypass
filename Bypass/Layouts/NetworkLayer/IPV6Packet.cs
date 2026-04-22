@@ -5,21 +5,26 @@ using System.Runtime.InteropServices;
 
 namespace Bypass.Layouts.NetworkLayer
 {
-    public unsafe readonly struct IPV6Packet : INetworkPacket
+    public unsafe struct IPV6Packet : INetworkPacket
     {
-        private readonly byte* _packetBuffer;
+        internal static Dictionary<Int128, string> _ipV6Cache = new Dictionary<Int128, string>();
+        private byte* _packetBuffer;
         private const int FixedHeaderSize = 40;
 
         public readonly ref IPv6Header Header => ref Unsafe.AsRef<IPv6Header>(_packetBuffer);
 
         public IPV6Packet(byte* buffer, uint claimedLength)
         {
+            Initialize(buffer, claimedLength, true);
+        }
+
+        public unsafe void Initialize(byte* buffer, uint claimedLength, bool lengthChek = false)
+        {
             _packetBuffer = buffer;
 
-            // Basic sanity check
-            if (claimedLength < FixedHeaderSize || claimedLength != (uint)(Header.PayloadLength + FixedHeaderSize))
+            if (lengthChek && claimedLength != (uint)(Header.PayloadLength + GetTcpOffset()))
             {
-                // Note: In production, you'd likely log or throw here
+                "IP packet size, differs from claimed".Alert();
             }
         }
 
@@ -31,10 +36,6 @@ namespace Bypass.Layouts.NetworkLayer
             return new Span<byte>(_packetBuffer + offset, Math.Max(0, actualPayloadLength));
         }
 
-        /// <summary>
-        /// Calculates the actual start of the Upper Layer Protocol (TCP) 
-        /// by skipping IPv6 Extension Headers.
-        /// </summary>
         private int GetTcpOffset()
         {
             int currentOffset = FixedHeaderSize;
@@ -54,16 +55,35 @@ namespace Bypass.Layouts.NetworkLayer
             return currentOffset;
         }
 
-        public string GetSource() => this.Header.SourceAddress();
+        public readonly string GetSource() => this.Header.SourceAddress();
 
-        public string GetDestination() => this.Header.DestinationAddress();
+        public readonly string GetDestination() => this.Header.DestinationAddress();
+
+        public byte[] Capture()
+        {
+            byte[] data = new byte[this.GetTcpOffset()];// ensure. next header logic to be checked.
+            Buffer.MemoryCopy(this._packetBuffer, Unsafe.AsPointer(ref data[0]), data.Length, data.Length);
+            return data;
+        }
+
+        public int GetHeaderLength()
+        {
+            return this.GetTcpOffset();
+        }
+
+        public readonly unsafe byte* GetAddress() => this._packetBuffer;
+
+        public readonly void SetPayloadLength(ushort length)
+        {
+            this.Header.PayloadLength = length;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     public unsafe struct IPv6Header
     {
         private readonly uint _versionClassFlow;
-        private readonly ushort _payloadLength;
+        public ushort _payloadLength;
 
         public byte NextHeader;
         public byte HopLimit;
@@ -73,17 +93,32 @@ namespace Bypass.Layouts.NetworkLayer
 
         public readonly string SourceAddress()
         {
-            Int128 inverted = BinaryPrimitives.ReverseEndianness(_sourceAddress);
-            return new IPAddress(new Span<byte>(&inverted, 16)).ToString();
+            if (!IPV6Packet._ipV6Cache.TryGetValue(this._sourceAddress, out string result))
+            {
+                Int128 inverted = _sourceAddress;
+                result = IPV6Packet._ipV6Cache[this._sourceAddress] = new IPAddress(new Span<byte>(&inverted, 16)).ToString();
+            }
+            return result;
         }
 
         public readonly string DestinationAddress()
         {
-            Int128 inverted = BinaryPrimitives.ReverseEndianness(_destinationAddress);
-            return new IPAddress(new Span<byte>(&inverted, 16)).ToString();
+            if (!IPV6Packet._ipV6Cache.TryGetValue(this._destinationAddress, out string result))
+            {
+                Int128 inverted = _destinationAddress;
+                result = IPV6Packet._ipV6Cache[this._destinationAddress] = new IPAddress(new Span<byte>(&inverted, 16)).ToString();
+            }
+            return result;
         }
 
-        public readonly ushort PayloadLength => BinaryPrimitives.ReverseEndianness(_payloadLength);
+        public ushort PayloadLength
+        {
+            readonly get => BinaryPrimitives.ReverseEndianness(_payloadLength);
+            set
+            {
+                _payloadLength = BinaryPrimitives.ReverseEndianness(value);
+            }
+        }
         public readonly int Version => (int)((BinaryPrimitives.ReverseEndianness(_versionClassFlow) >> 28) & 0x0F);
     }
 }

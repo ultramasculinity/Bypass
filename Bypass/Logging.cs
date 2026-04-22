@@ -1,4 +1,5 @@
-﻿using Bypass.Layouts.NetworkLayer;
+﻿using Bypass.Layouts;
+using Bypass.Layouts.NetworkLayer;
 using System.Collections.Concurrent;
 
 namespace Bypass
@@ -21,6 +22,12 @@ namespace Bypass
         {
             _logs.Enqueue((color, $"{packet.GetSource()} => {packet.GetDestination()}"));
         }
+
+        private static void LogPath<T>(this T packet, TcpSegment segment, ConsoleColor color) where T : INetworkPacket
+        {
+            _logs.Enqueue((color, $"{packet.GetSource()}:{segment.Header.PortSrc} => {packet.GetDestination()}:{segment.Header.DestPort}"));
+        }
+
         public static void LogPayload(this Span<byte> load)
         {
             Console.ForegroundColor = ConsoleColor.Yellow;
