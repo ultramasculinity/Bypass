@@ -89,7 +89,7 @@ namespace Bypass.Layouts
 
         private readonly byte _offsetReservedAE;
 
-        private readonly byte _flags;
+        private byte _flags;
 
         public ushort WindowSize;
         public ushort Checksum;
@@ -125,6 +125,6 @@ namespace Bypass.Layouts
             BinaryPrimitives.WriteUInt32BigEndian(tcpStart.Slice(4, 4), newSeq);
         }
 
-        public readonly ushort RawFlags => (ushort)(((_offsetReservedAE & 0x0F) << 8) | _flags);
+        public byte Flags { readonly get => _flags; set { _flags = value; } }
     }
 }

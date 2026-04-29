@@ -17,7 +17,7 @@ unsafe class Program
 
         Console.Title = "TLS SNI AUDITOR v1.0";
         Console.WriteLine("--- TLS SNI SNIFFER (v4/v6) ---");        
-        string filter = "outbound and tcp and tcp.PayloadLength > 0";
+        string filter = "outbound and tcp and tcp.PayloadLength > 0 and !impostor";
         _handle = WinDivertNative.WinDivertOpen(filter, WinDivertLayer.Network, 0, WinDivertFlags.None);
 
         if (_handle == IntPtr.Zero || (long)_handle == -1)
@@ -85,7 +85,7 @@ unsafe class Program
                     Console.WriteLine(item.log);
                     Console.WriteLine();
                 }
-                Thread.Sleep(100);
+                Thread.Sleep(1);
             }
         });
     }

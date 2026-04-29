@@ -52,6 +52,11 @@ namespace Bypass
             _logs.Enqueue((ConsoleColor.Red, log));
         }
 
+        public static void Info(this string log)
+        {
+            _logs.Enqueue((ConsoleColor.Green, log));
+        }
+
         public static void LogSuccessivesent(this bool sent)
         {
             Console.ForegroundColor = !sent ? ConsoleColor.Red : ConsoleColor.Green;

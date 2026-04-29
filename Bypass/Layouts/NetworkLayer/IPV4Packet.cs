@@ -72,7 +72,7 @@ namespace Bypass.Layouts.NetworkLayer
 
         private ushort _totalLength;
 
-        private readonly ushort _id;
+        private ushort _id;
 
         private readonly ushort _flagsAndOffset;
 
@@ -102,6 +102,14 @@ namespace Bypass.Layouts.NetworkLayer
             set
             {
                 this._totalLength = BinaryPrimitives.ReverseEndianness(value);
+            }
+        }
+        public ushort Id
+        {
+            readonly get => BinaryPrimitives.ReverseEndianness(this._id);
+            set
+            {
+                this._id = BinaryPrimitives.ReverseEndianness(value);
             }
         }
 

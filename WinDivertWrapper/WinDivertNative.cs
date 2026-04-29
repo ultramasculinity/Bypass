@@ -25,6 +25,17 @@ namespace WinDivertWrapper
         Fragments = 0x0020
     }
 
+    [Flags]
+    public enum WinDivertChecksumFlags : ulong
+    {
+        None = 0,
+        NoIP = 0x0001,      // WINDIVERT_HELPER_NO_IP_CHECKSUM
+        NoICMP = 0x0002,    // WINDIVERT_HELPER_NO_ICMP_CHECKSUM
+        NoICMPv6 = 0x0004,  // WINDIVERT_HELPER_NO_ICMPV6_CHECKSUM
+        NoUDP = 0x0008,     // WINDIVERT_HELPER_NO_UDP_CHECKSUM
+        NoTCP = 0x0010      // WINDIVERT_HELPER_NO_TCP_CHECKSUM
+    }
+
     [StructLayout(LayoutKind.Explicit, Size = 80)]
     public unsafe struct WinDivertAddress
     {
@@ -64,7 +75,12 @@ namespace WinDivertWrapper
         }
 
         public readonly bool Loopback => (bitField & 0x00040000) != 0;
-        public readonly bool Impostor => (bitField & 0x00080000) != 0;
+
+        public bool Impostor
+        {
+            readonly get => (bitField & 0x00080000) != 0;
+            set => bitField = value ? (bitField | 0x00080000) : (bitField & ~0x00080000u);
+        }
 
         public bool IPv6
         {
@@ -72,9 +88,23 @@ namespace WinDivertWrapper
             set => bitField = value ? (bitField | 0x00100000) : (bitField & ~0x00100000u);
         }
 
-        public readonly bool IPChecksum => (bitField & 0x00200000) != 0;
-        public readonly bool TCPChecksum => (bitField & 0x00400000) != 0;
-        public readonly bool UDPChecksum => (bitField & 0x00800000) != 0;
+        public bool IPChecksum
+        {
+            readonly get => (bitField & 0x00200000) != 0;
+            set => bitField = value ? (bitField | 0x00200000) : (bitField & ~0x00200000u);
+        }
+
+        public bool TCPChecksum
+        {
+            readonly get => (bitField & 0x00400000) != 0;
+            set => bitField = value ? (bitField | 0x00400000) : (bitField & ~0x00400000u);
+        }
+
+        public bool UDPChecksum
+        {
+            readonly get => (bitField & 0x00800000) != 0;
+            set => bitField = value ? (bitField | 0x00800000) : (bitField & ~0x00800000u);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
