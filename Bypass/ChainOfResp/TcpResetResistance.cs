@@ -86,7 +86,7 @@ namespace Bypass.ChainOfResp
 
             info.TargetName.LogPayload();
 
-            int split = (int)sniMiddle - (int)start;
+            int split = (int)sni - (int)start;
             #endregion
 
             Span<byte> firstHalfHandhake = fullTlsData[..split];
@@ -97,13 +97,13 @@ namespace Bypass.ChainOfResp
             List<byte[]> packets = [..SplitRecursive(firstHalfHandhake, seq, ref lastTcpSegment, ref lastPacket),
                                     ..SplitRecursive(secondHalfHandhake, seq+(uint)firstHalfHandhake.Length, ref lastTcpSegment, ref lastPacket, true)];
 
-            var assembled = EnsureSeqNums<T>(packets, seq).AsSpan();
-            if (!TryGetFrameInfo(assembled, ref info, ProcessingOptions.All, default))
-            {
-                "Failed to parse tlc client hello".Alert();
+            //Span<byte> assembled = EnsureSeqNums<T>(packets, seq).AsSpan();
+            //if (!TryGetFrameInfo(assembled, ref info, ProcessingOptions.All, default))
+            //{
+            //    "Failed to parse tlc client hello".Alert();
 
-                return false;
-            }
+            //    return false;
+            //}
             WinDivertAddress cp = _params.Address;
             cp.Impostor = true;
             cp.IPChecksum = false;
