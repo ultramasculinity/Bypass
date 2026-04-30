@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
+using System.Text;
 using WinDivertWrapper;
 using static Bypass.Layouts.TlsFrameHelper;
 
@@ -88,116 +89,88 @@ namespace Bypass.ChainOfResp
             int split = (int)sniMiddle - (int)start;
             #endregion
 
-            Span<byte> firstHalfHandhake = fullTlsData.Slice(0, split);
-            Span<byte> secondHalfHandhake = fullTlsData.Slice(split);
+            Span<byte> firstHalfHandhake = fullTlsData[..split];
+            Span<byte> secondHalfHandhake = fullTlsData[split..];
 
             int ipHeaderLength = lastPacket.GetHeaderLength();
             int networkPlusTransportLayerSize = ipHeaderLength + lastTcpSegment.Header.HeaderLength;
+            List<byte[]> packets = [..SplitRecursive(firstHalfHandhake, seq, ref lastTcpSegment, ref lastPacket),
+                                    ..SplitRecursive(secondHalfHandhake, seq+(uint)firstHalfHandhake.Length, ref lastTcpSegment, ref lastPacket, true)];
 
-
-
-            //hypothetically should be in separate method.
-
-            byte[] firstIpPacketBuffer = new byte[firstHalfHandhake.Length + networkPlusTransportLayerSize];
-            byte[] secondIpPacketBuffer = new byte[secondHalfHandhake.Length + networkPlusTransportLayerSize];
-
-            byte* packetPtr = lastPacket.GetAddress();
-
-            Buffer.MemoryCopy(packetPtr, Unsafe.AsPointer(ref firstIpPacketBuffer[0]), networkPlusTransportLayerSize, networkPlusTransportLayerSize);
-            Buffer.MemoryCopy(Unsafe.AsPointer(ref firstHalfHandhake[0]), Unsafe.AsPointer(ref firstIpPacketBuffer[networkPlusTransportLayerSize]),
-                firstHalfHandhake.Length, firstHalfHandhake.Length);
-
-            Buffer.MemoryCopy(packetPtr, Unsafe.AsPointer(ref secondIpPacketBuffer[0]), networkPlusTransportLayerSize, networkPlusTransportLayerSize);
-            Buffer.MemoryCopy(Unsafe.AsPointer(ref secondHalfHandhake[0]), Unsafe.AsPointer(ref secondIpPacketBuffer[networkPlusTransportLayerSize]),
-                secondHalfHandhake.Length, secondHalfHandhake.Length);
-
-            T firstIpPacket = default;
-            firstIpPacket.Initialize((byte*)Unsafe.AsPointer(ref firstIpPacketBuffer[0]), (uint)networkPlusTransportLayerSize);
-
-            T secondIpPacket = default;
-            secondIpPacket.Initialize((byte*)Unsafe.AsPointer(ref secondIpPacketBuffer[0]), (uint)networkPlusTransportLayerSize);
-
-            firstIpPacket.SetPayloadLength((ushort)(lastTcpSegment.Header.HeaderLength + firstHalfHandhake.Length));
-            secondIpPacket.SetPayloadLength((ushort)(lastTcpSegment.Header.HeaderLength + secondHalfHandhake.Length));
-
-            #region Test Mapping Correctness
-            Span<byte> payload1 = firstIpPacket.GetPayload();
-            Span<byte> payload2 = secondIpPacket.GetPayload();
-
-            if (!TcpSegment.TryParse(payload1, out TcpSegment segment1))
-            {
-                "Failed To parse TcpSegment1".Alert();
-            }
-
-            if (!TcpSegment.TryParse(payload2, out TcpSegment segment2))
-            {
-                "Failed To parse TcpSegment2".Alert();
-            }
-
-            var cp1 = segment1.GetPayload();
-            var cp2 = segment2.GetPayload();
-
-            List<byte> parse = [.. cp1, .. cp2];
-
-            if (!TryGetFrameInfo(CollectionsMarshal.AsSpan(parse), ref info, ProcessingOptions.All, default))
+            var assembled = EnsureSeqNums<T>(packets, seq).AsSpan();
+            if (!TryGetFrameInfo(assembled, ref info, ProcessingOptions.All, default))
             {
                 "Failed to parse tlc client hello".Alert();
 
                 return false;
             }
-
-            segment1.Header.Seq = seq;
-            segment2.Header.Seq = seq + (uint)firstHalfHandhake.Length;
-            uint diff = segment2.Header.Seq - segment1.Header.Seq;
-
-            segment1.Header.Flags = 0x10;
-            segment2.Header.Flags = 0x18;
-
-
-            AdjustIpV4Id(firstIpPacket);
-            AdjustIpV4Id(secondIpPacket);
-            EnsureNonPush(ref segment1);
-
             WinDivertAddress cp = _params.Address;
             cp.Impostor = true;
             cp.IPChecksum = false;
             WinDivertParameters alter = new()
             {
                 Handle = _params.Handle,
-                PacketBuffer = (nint)Unsafe.AsPointer(ref firstIpPacketBuffer[0]),
-                PacketLength = (uint)firstIpPacketBuffer.Length,
                 Address = ref cp,
             };
-
-            WinDivertNative.WinDivertHelperCalcChecksums(alter.PacketBuffer, alter.PacketLength, ref alter.Address, (ulong)(WinDivertChecksumFlags.NoIP | WinDivertChecksumFlags.NoICMP | WinDivertChecksumFlags.NoICMPv6 | WinDivertChecksumFlags.NoUDP));
-            bool firstIsSent = WinDivertNative.WinDivertSend(alter.Handle, alter.PacketBuffer, alter.PacketLength, out _, ref alter.Address);
-
-            alter.PacketBuffer = (nint)Unsafe.AsPointer(ref secondIpPacketBuffer[0]);
-            alter.PacketLength = (uint)secondIpPacketBuffer.Length;
-
-            WinDivertNative.WinDivertHelperCalcChecksums(alter.PacketBuffer, alter.PacketLength, ref alter.Address, (ulong)(WinDivertChecksumFlags.NoIP | WinDivertChecksumFlags.NoICMP | WinDivertChecksumFlags.NoICMPv6 | WinDivertChecksumFlags.NoUDP));
-            bool secondIsSent = WinDivertNative.WinDivertSend(alter.Handle, alter.PacketBuffer, alter.PacketLength, out _, ref alter.Address);
-            #endregion
-            $"first part sent {secondIsSent}, second part is sent {firstIsSent}".Info();
-
-            if (firstIpPacketBuffer.Length >= 1400 || secondIpPacketBuffer.Length >= 1400)
+            StringBuilder sb = new("Packets are sent -> ");
+            for (int i = 0; i < packets.Count; i++)
             {
-                $"Length of one othe packets exseeds 1400 bytes. be ready to fail.".Alert();
+                byte[] packetBuffer = packets[i];
+                IntPtr bufferPointer = (nint)Unsafe.AsPointer(ref packetBuffer[0]);
+                WinDivertNative.WinDivertHelperCalcChecksums(bufferPointer, (uint)packetBuffer.Length, ref alter.Address, (ulong)(WinDivertChecksumFlags.NoIP | WinDivertChecksumFlags.NoICMP | WinDivertChecksumFlags.NoICMPv6 | WinDivertChecksumFlags.NoUDP));
+                bool isSent = WinDivertNative.WinDivertSend(alter.Handle, bufferPointer, (uint)packetBuffer.Length, out _, ref alter.Address);
+                sb.Append($"{i + 1} : {isSent}| ");
             }
+
+            sb.ToString().Info();
+
             return true;
+        }
+
+
+        private byte[] EnsureSeqNums<T>(List<byte[]> packets, long expectedSeq) where T : struct, INetworkPacket
+        {
+            List<byte> result = new();
+            StringBuilder sb = new();
+            for (int i = 0; i < packets.Count; i++)
+            {
+                byte[] packetBuffer = packets[i];
+                T packet = new();
+                packet.Initialize((byte*)Unsafe.AsPointer(ref packetBuffer[0]), (uint)packetBuffer.Length, true);
+                Span<byte> payload = packet.GetPayload();
+                if (!TcpSegment.TryParse(payload, out TcpSegment segment))
+                {
+                    "Failed To parse TcpSegment".Alert();
+                }
+                long real = segment.Header.Seq;
+                if (real != expectedSeq)
+                {
+                    sb.AppendLine($"for {i + 1} segment seq mismatch is {real - expectedSeq} bytes.");
+                }
+                Span<byte> chunk = segment.GetPayload();
+
+                expectedSeq += (uint)chunk.Length;
+                result.AddRange(chunk);
+            }
+            if (sb.Length > 0)
+            {
+                sb.ToString().Alert();
+            }
+
+            return result.ToArray();
         }
 
         public List<byte[]> SplitRecursive<T>(
             Span<byte> tlspayload,
             uint seq,
             ref TcpSegment lastTcpSegment,
-            ref T lastPacket) where T : struct, INetworkPacket
+            ref T lastPacket, bool isLastPacket = false) where T : struct, INetworkPacket
         {
             if (tlspayload.Length > PacketSizeTrashhold)
             {
                 int middle = tlspayload.Length / 2;
-                List<byte[]> left = SplitRecursive(tlspayload.Slice(0, middle), seq, ref lastTcpSegment, ref lastPacket);
-                List<byte[]> right = SplitRecursive(tlspayload.Slice(middle / 2), (uint)(seq + middle), ref lastTcpSegment, ref lastPacket);
+                List<byte[]> left = SplitRecursive(tlspayload[..middle], seq, ref lastTcpSegment, ref lastPacket);
+                List<byte[]> right = SplitRecursive(tlspayload[middle..], (uint)(seq + middle), ref lastTcpSegment, ref lastPacket, true);
 
                 return [.. left, .. right];
             }
@@ -210,22 +183,22 @@ namespace Bypass.ChainOfResp
             byte* packetPtr = lastPacket.GetAddress();
 
             Buffer.MemoryCopy(packetPtr, Unsafe.AsPointer(ref IpPacketBuffer[0]), networkPlusTransportLayerSize, networkPlusTransportLayerSize);
-            Buffer.MemoryCopy(Unsafe.AsPointer(ref IpPacketBuffer[0]), Unsafe.AsPointer(ref IpPacketBuffer[networkPlusTransportLayerSize]),
-                IpPacketBuffer.Length, IpPacketBuffer.Length);
+            Buffer.MemoryCopy(Unsafe.AsPointer(ref tlspayload[0]), Unsafe.AsPointer(ref IpPacketBuffer[networkPlusTransportLayerSize]),
+                tlspayload.Length, tlspayload.Length);
 
             T firstIpPacket = default;
             firstIpPacket.Initialize((byte*)Unsafe.AsPointer(ref IpPacketBuffer[0]), (uint)networkPlusTransportLayerSize);
+            firstIpPacket.SetPayloadLength((ushort)(lastTcpSegment.Header.HeaderLength + tlspayload.Length));
+            AdjustIpV4Id(firstIpPacket);
 
-            Span<byte> payload1 = firstIpPacket.GetPayload();
-
-            if (!TcpSegment.TryParse(payload1, out TcpSegment segment1))
+            if (!TcpSegment.TryParse(firstIpPacket.GetPayload(), out TcpSegment segment))
             {
                 "Failed To parse TcpSegment".Alert();
             }
-            segment1.Header.Seq = seq;
+            segment.Header.Seq = seq;
 
-            AdjustIpV4Id(firstIpPacket);
-            EnsureNonPush(ref segment1);
+            if (!isLastPacket) EnsureNonPush(ref segment);
+
             return [IpPacketBuffer];
         }
 

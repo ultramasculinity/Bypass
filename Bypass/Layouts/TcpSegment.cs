@@ -99,7 +99,7 @@ namespace Bypass.Layouts
         public readonly ushort PortDst => BinaryPrimitives.ReverseEndianness(DestPort);
         public uint Seq
         {
-            get => BinaryPrimitives.ReverseEndianness(SequenceNumber);
+            readonly get => BinaryPrimitives.ReverseEndianness(SequenceNumber);
             set
             {
                 this.SequenceNumber = BinaryPrimitives.ReverseEndianness(value);
