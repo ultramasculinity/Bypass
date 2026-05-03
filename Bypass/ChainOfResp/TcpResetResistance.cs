@@ -1,9 +1,7 @@
 ﻿using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
-using System.Net.Sockets;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.Marshalling;
+
 using System.Text;
 using WinDivertWrapper;
 using static Bypass.Layouts.TlsFrameHelper;
@@ -12,6 +10,7 @@ namespace Bypass.ChainOfResp
 {
     internal unsafe class TcpResetResistance(IChainProcessor? next) : IChainProcessor
     {
+        private const string Not = " not";
         private const int PacketSizeTrashhold = 1400;
         private readonly IChainProcessor? _next = next;
 
@@ -50,10 +49,10 @@ namespace Bypass.ChainOfResp
                 }
                 else if (SplitAndSend(tlsPaylaod, seq.Length == default ? segment.Header.Seq : seq.Seq, ref segment, ref packet, _params))
                 {
-                    $"all good for            {connectionId}".Info();
+                    $"All good for.............{connectionId}".Info();
                     return;
                 }
-                $"something went wrong for {connectionId}".Alert();
+                $"Something went wrong for {connectionId}".Alert();
             }
 
             this._next?.Process(ref packet, ref _params);
@@ -79,11 +78,6 @@ namespace Bypass.ChainOfResp
             byte* start = (byte*)Unsafe.AsPointer(ref fullTlsData[0]);
             byte* sni = info.TargetNamePointer;
             byte* sniMiddle = sni + info.TargetName.Length / 2;
-
-            //($"sni start at      0x{(ulong)sni:X} \n" +
-            // $"sni middle at     0x{(ulong)sniMiddle:X} \n" +
-            // $"sni ends at       0x{(ulong)(sni + info.TargetName.Length):X} \n").LogPayload();
-
             info.TargetName.LogPayload();
 
             int split = (int)sni - (int)start;
@@ -97,13 +91,6 @@ namespace Bypass.ChainOfResp
             List<byte[]> packets = [..SplitRecursive(firstHalfHandhake, seq, ref lastTcpSegment, ref lastPacket),
                                     ..SplitRecursive(secondHalfHandhake, seq+(uint)firstHalfHandhake.Length, ref lastTcpSegment, ref lastPacket, true)];
 
-            //Span<byte> assembled = EnsureSeqNums<T>(packets, seq).AsSpan();
-            //if (!TryGetFrameInfo(assembled, ref info, ProcessingOptions.All, default))
-            //{
-            //    "Failed to parse tlc client hello".Alert();
-
-            //    return false;
-            //}
             WinDivertAddress cp = _params.Address;
             cp.Impostor = true;
             cp.IPChecksum = false;
@@ -112,14 +99,14 @@ namespace Bypass.ChainOfResp
                 Handle = _params.Handle,
                 Address = ref cp,
             };
-            StringBuilder sb = new("Packets are sent -> ");
+            StringBuilder sb = new("Packets are sent.........");
             for (int i = 0; i < packets.Count; i++)
             {
                 byte[] packetBuffer = packets[i];
                 IntPtr bufferPointer = (nint)Unsafe.AsPointer(ref packetBuffer[0]);
                 WinDivertNative.WinDivertHelperCalcChecksums(bufferPointer, (uint)packetBuffer.Length, ref alter.Address, (ulong)(WinDivertChecksumFlags.NoIP | WinDivertChecksumFlags.NoICMP | WinDivertChecksumFlags.NoICMPv6 | WinDivertChecksumFlags.NoUDP));
                 bool isSent = WinDivertNative.WinDivertSend(alter.Handle, bufferPointer, (uint)packetBuffer.Length, out _, ref alter.Address);
-                sb.Append($"{i + 1} : {isSent}| ");
+                sb.Append($"{packetBuffer.Length} bytes are{(isSent ? string.Empty : Not)} sent| ");
             }
 
             sb.ToString().Info();
@@ -128,7 +115,7 @@ namespace Bypass.ChainOfResp
         }
 
 
-        private byte[] EnsureSeqNums<T>(List<byte[]> packets, long expectedSeq) where T : struct, INetworkPacket
+        private static byte[] EnsureSeqNums<T>(List<byte[]> packets, long expectedSeq) where T : struct, INetworkPacket
         {
             List<byte> result = new();
             StringBuilder sb = new();
@@ -202,7 +189,7 @@ namespace Bypass.ChainOfResp
             return [IpPacketBuffer];
         }
 
-        private void EnsureNonPush(ref TcpSegment segment) => segment.Header.Flags &= 0xF7;
+        private static void EnsureNonPush(ref TcpSegment segment) => segment.Header.Flags &= 0xF7;
 
         private void AdjustIpV4Id<T>(T packet) where T : struct, INetworkPacket
         {
@@ -239,7 +226,7 @@ namespace Bypass.ChainOfResp
                 tlsPaylaod = val.data;
                 waitingForHandshake.Remove(connectionId);
                 sequence = val.seq;
-                $"packet was reassembled {connectionId}".Info();
+                $"Packet was reassembled...{connectionId}".Info();
             }
             return affected;
         }

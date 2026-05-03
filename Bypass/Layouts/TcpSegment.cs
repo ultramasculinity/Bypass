@@ -120,7 +120,7 @@ namespace Bypass.Layouts
         public readonly bool IsSyn => (_flags & 0x02) != 0;
         public readonly bool IsFin => (_flags & 0x01) != 0;
 
-        public readonly unsafe void WriteSequenceNumber(Span<byte> tcpStart, uint newSeq)
+        public static unsafe void WriteSequenceNumber(Span<byte> tcpStart, uint newSeq)
         {
             BinaryPrimitives.WriteUInt32BigEndian(tcpStart.Slice(4, 4), newSeq);
         }

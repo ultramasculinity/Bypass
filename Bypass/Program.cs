@@ -13,10 +13,8 @@ unsafe class Program
 
     static void Main(string[] args)
     {
-        while (!GC.TryStartNoGCRegion(100_000_000)) ; // think about better approach.
-
-        Console.Title = "TLS SNI AUDITOR v1.0";
-        Console.WriteLine("--- TLS SNI SNIFFER (v4/v6) ---");        
+        Console.Title = "TLS SHUFFLE v1.0";
+        Console.WriteLine("--- TLS SNI SHUFFLE (v4/v6) ---");        
         string filter = "outbound and tcp and tcp.PayloadLength > 0 and !impostor";
         _handle = WinDivertNative.WinDivertOpen(filter, WinDivertLayer.Network, 0, WinDivertFlags.None);
 
@@ -41,28 +39,35 @@ unsafe class Program
         {
             while (_running && WinDivertNative.WinDivertRecv(_handle, packetBuffer, bufferSize, out uint recvLen, ref addr))
             {
+                
                 byte* pointer = (byte*)packetBuffer.ToPointer();
 
                 byte version = (byte)(pointer[0] >> 4);
                 _params.PacketLength = recvLen;
-                _params.Address = ref addr;// claryfy
+                _params.Address = ref addr;
 
-                //$"0x{(ulong)pointer:X}".LogPayload();
-                if (version == 4)
+                try
                 {
-                    IPV4Packet ipv4 = new(pointer, recvLen);
-                    _cp.Process(ref ipv4, ref _params);
+                    if (version == 4)
+                    {
+                        IPV4Packet ipv4 = new(pointer, recvLen);
+                        _cp.Process(ref ipv4, ref _params);
+                    }
+                    else if (version == 6)
+                    {
+                        IPV6Packet ipv6 = new(pointer, recvLen);
+                        _cp.Process(ref ipv6, ref _params);
+                    }
+                    else
+                    {
+                        Console.ForegroundColor = ConsoleColor.Red;
+                        Console.WriteLine($"Invalid parsing happened.");
+                        Console.ResetColor();
+                    }
                 }
-                else if (version == 6)
+                catch(Exception ex)
                 {
-                    IPV6Packet ipv6 = new(pointer, recvLen);
-                    _cp.Process(ref ipv6, ref _params);
-                }
-                else
-                {
-                    Console.ForegroundColor = ConsoleColor.Red;
-                    Console.WriteLine($"Invalid parsing happened.");
-                    Console.ResetColor();
+                    Console.WriteLine(ex.Message);
                 }
             }
         }
