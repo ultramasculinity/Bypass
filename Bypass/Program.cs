@@ -20,7 +20,7 @@ unsafe class Program
 
         if (_handle == IntPtr.Zero || (long)_handle == -1)
         {
-            Console.WriteLine("[-] CRITICAL: Admin rights required.");
+            "[-] CRITICAL: Admin rights required.".Alert();
             return;
         }
 
@@ -60,14 +60,12 @@ unsafe class Program
                     }
                     else
                     {
-                        Console.ForegroundColor = ConsoleColor.Red;
-                        Console.WriteLine($"Invalid parsing happened.");
-                        Console.ResetColor();
+                        $"Invalid parsing happened.".Alert();
                     }
                 }
                 catch(Exception ex)
                 {
-                    Console.WriteLine(ex.Message);
+                    ex.Message.Alert();
                 }
             }
         }

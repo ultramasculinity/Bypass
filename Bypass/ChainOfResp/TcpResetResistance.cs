@@ -1,7 +1,6 @@
 ﻿using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
 using System.Runtime.CompilerServices;
-
 using System.Text;
 using WinDivertWrapper;
 using static Bypass.Layouts.TlsFrameHelper;
