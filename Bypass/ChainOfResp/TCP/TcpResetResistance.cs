@@ -5,7 +5,7 @@ using System.Text;
 using WinDivertWrapper;
 using static Bypass.Layouts.TlsFrameHelper;
 
-namespace Bypass.ChainOfResp
+namespace Bypass.ChainOfResp.TCP
 {
     internal unsafe class TcpResetResistance(IChainProcessor? next) : IChainProcessor
     {
@@ -32,7 +32,7 @@ namespace Bypass.ChainOfResp
             }
 
             string connectionId = segment.GetConnectionId(packet);
-            GetSegmentPayload(connectionId, out Span<byte> tlsPaylaod, ref segment, out TcpSequense seq);
+            GetSegmentPayload(connectionId, ref segment, out Span<byte> tlsPaylaod, out TcpSequense seq);
 
             TlsFrameHeader header = new();
 
@@ -54,7 +54,7 @@ namespace Bypass.ChainOfResp
                 $"Something went wrong for {connectionId}".Alert();
             }
 
-            this._next?.Process(ref packet, ref _params);
+            _next?.Process(ref packet, ref _params);
             return;
         }
 
@@ -102,7 +102,7 @@ namespace Bypass.ChainOfResp
             for (int i = 0; i < packets.Count; i++)
             {
                 byte[] packetBuffer = packets[i];
-                IntPtr bufferPointer = (nint)Unsafe.AsPointer(ref packetBuffer[0]);
+                nint bufferPointer = (nint)Unsafe.AsPointer(ref packetBuffer[0]);
                 WinDivertNative.WinDivertHelperCalcChecksums(bufferPointer, (uint)packetBuffer.Length, ref alter.Address, (ulong)(WinDivertChecksumFlags.NoIP | WinDivertChecksumFlags.NoICMP | WinDivertChecksumFlags.NoICMPv6 | WinDivertChecksumFlags.NoUDP));
                 bool isSent = WinDivertNative.WinDivertSend(alter.Handle, bufferPointer, (uint)packetBuffer.Length, out _, ref alter.Address);
                 sb.Append($"{packetBuffer.Length} bytes are{(isSent ? string.Empty : Not)} sent| ");
@@ -116,7 +116,7 @@ namespace Bypass.ChainOfResp
 
         private static byte[] EnsureSeqNums<T>(List<byte[]> packets, long expectedSeq) where T : struct, INetworkPacket
         {
-            List<byte> result = new();
+            List<byte> result = [];
             StringBuilder sb = new();
             for (int i = 0; i < packets.Count; i++)
             {
@@ -166,24 +166,27 @@ namespace Bypass.ChainOfResp
 
             byte[] IpPacketBuffer = new byte[tlspayload.Length + networkPlusTransportLayerSize];
 
-            byte* packetPtr = lastPacket.GetAddress();
 
-            Buffer.MemoryCopy(packetPtr, Unsafe.AsPointer(ref IpPacketBuffer[0]), networkPlusTransportLayerSize, networkPlusTransportLayerSize);
-            Buffer.MemoryCopy(Unsafe.AsPointer(ref tlspayload[0]), Unsafe.AsPointer(ref IpPacketBuffer[networkPlusTransportLayerSize]),
-                tlspayload.Length, tlspayload.Length);
+            Span<byte> safePacketPtr = new Span<byte> (lastPacket.GetAddress(), networkPlusTransportLayerSize);
+            safePacketPtr.CopyTo(IpPacketBuffer.AsSpan());
 
-            T firstIpPacket = default;
-            firstIpPacket.Initialize((byte*)Unsafe.AsPointer(ref IpPacketBuffer[0]), (uint)networkPlusTransportLayerSize);
-            firstIpPacket.SetPayloadLength((ushort)(lastTcpSegment.Header.HeaderLength + tlspayload.Length));
-            AdjustIpV4Id(firstIpPacket);
+            //Buffer.MemoryCopy(packetPtr, Unsafe.AsPointer(ref IpPacketBuffer[0]), networkPlusTransportLayerSize, networkPlusTransportLayerSize);
+            tlspayload.CopyTo(IpPacketBuffer.AsSpan(networkPlusTransportLayerSize));
+            //Buffer.MemoryCopy(Unsafe.AsPointer(ref tlspayload[0]), Unsafe.AsPointer(ref IpPacketBuffer[networkPlusTransportLayerSize]),
+            //    tlspayload.Length, tlspayload.Length);
 
-            if (!TcpSegment.TryParse(firstIpPacket.GetPayload(), out TcpSegment segment))
+            T ipPacketMapping = default;
+            ipPacketMapping.Initialize((byte*)Unsafe.AsPointer(ref IpPacketBuffer[0]), (uint)networkPlusTransportLayerSize);
+            ipPacketMapping.SetPayloadLength((ushort)(lastTcpSegment.Header.HeaderLength + tlspayload.Length));
+            AdjustIpV4Id(ipPacketMapping);
+
+            if (!TcpSegment.TryParse(ipPacketMapping.GetPayload(), out TcpSegment segmentMapping))
             {
                 "Failed To parse TcpSegment".Alert();
             }
-            segment.Header.Seq = seq;
+            segmentMapping.Header.Seq = seq;
 
-            if (!isLastPacket) EnsureNonPush(ref segment);
+            if (!isLastPacket) EnsureNonPush(ref segmentMapping);
 
             return [IpPacketBuffer];
         }
@@ -194,7 +197,7 @@ namespace Bypass.ChainOfResp
         {
             if (packet is IPV4Packet ipV4Packet)
             {
-                ipV4Packet.Header.Id = (ushort)this._random.Next(0, ushort.MaxValue / 2);
+                ipV4Packet.Header.Id = (ushort)_random.Next(0, ushort.MaxValue / 2);
             }
         }
 
@@ -214,7 +217,7 @@ namespace Bypass.ChainOfResp
             waitingForHandshake[connectionId] = (seq, storage);
         }
 
-        private bool GetSegmentPayload(string connectionId, out Span<byte> tlsPaylaod, ref TcpSegment segment, out TcpSequense sequence)
+        private bool GetSegmentPayload(string connectionId, ref TcpSegment segment, out Span<byte> tlsPaylaod, out TcpSequense sequence)
         {
             sequence = default;
             tlsPaylaod = segment.GetPayload();

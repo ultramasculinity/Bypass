@@ -7,7 +7,7 @@ namespace Bypass.Layouts.NetworkLayer
 {
     public unsafe struct IPV4Packet : INetworkPacket
     {
-        internal static Dictionary<uint, string> _ipV4Cache = new();
+        internal static Dictionary<uint, string> _ipV4Cache = [];
 
         public IPV4Packet(byte* buffer, uint claimedLength)
         {

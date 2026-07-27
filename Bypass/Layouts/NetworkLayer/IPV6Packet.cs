@@ -7,7 +7,7 @@ namespace Bypass.Layouts.NetworkLayer
 {
     public unsafe struct IPV6Packet : INetworkPacket
     {
-        internal static Dictionary<Int128, string> _ipV6Cache = new Dictionary<Int128, string>();
+        internal static Dictionary<Int128, string> _ipV6Cache = [];
         private byte* _packetBuffer;
         private const int FixedHeaderSize = 40;
 
