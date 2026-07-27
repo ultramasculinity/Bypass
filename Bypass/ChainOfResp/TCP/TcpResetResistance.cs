@@ -80,11 +80,7 @@ namespace Bypass.ChainOfResp.TCP
             int split = (int)sniMiddle - (int)start;
             #endregion
 
-            Span<byte> firstHalfHandhake = fullTlsData[..split];
-            Span<byte> secondHalfHandhake = fullTlsData[split..];
-
-            List<byte[]> packets = [..lastTcpSegment.SplitRecursive(firstHalfHandhake, seq, ref lastPacket),
-                                    ..lastTcpSegment.SplitRecursive(secondHalfHandhake, seq+(uint)firstHalfHandhake.Length, ref lastPacket, true)];
+            List<byte[]> packets = lastTcpSegment.SplitRecursive(fullTlsData, seq, ref lastPacket, true, split);
 
             WinDivertAddress cp = _params.Address;
             cp.Impostor = true;

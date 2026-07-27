@@ -10,11 +10,11 @@ namespace Bypass
         private static readonly Random _random = new();
 
         public static List<byte[]> SplitRecursive<T>(this ref TcpSegment lastTcpSegment,
-                 Span<byte> tlspayload, uint seq, ref T lastPacket, bool isLastPacket = false) where T : struct, INetworkPacket
+                 Span<byte> tlspayload, uint seq, ref T lastPacket, bool isLastPacket = false, int middle = 0) where T : struct, INetworkPacket
         {
             if (tlspayload.Length > PacketSizeTrashhold)
             {
-                int middle = tlspayload.Length / 2;
+                middle = middle == 0 ? tlspayload.Length / 2 : middle;
                 List<byte[]> left = lastTcpSegment.SplitRecursive(tlspayload[..middle], seq, ref lastPacket);
                 List<byte[]> right = lastTcpSegment.SplitRecursive(tlspayload[middle..], (uint)(seq + middle),  ref lastPacket, true);
 
