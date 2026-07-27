@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace Bypass.Layouts.NetworkLayer
 {
-    public unsafe struct IPV4Packet : INetworkPacket
+    public unsafe  struct IPV4Packet : INetworkPacket
     {
         internal static Dictionary<uint, string> _ipV4Cache = [];
 

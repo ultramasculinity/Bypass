@@ -1,9 +1,6 @@
 ﻿using Bypass;
 using Bypass.ChainOfResp;
 using Bypass.ChainOfResp.TCP;
-using Bypass.Layouts.NetworkLayer;
-using System.Runtime.InteropServices;
-using WinDivertWrapper;
 
 unsafe class Program
 {
@@ -15,8 +12,7 @@ unsafe class Program
 
         StartLogging();
 
-
-        Thread tcpThread = new Thread(() =>
+        Thread tcpThread = new(() =>
         {
             TCPOutboundHandler<TcpResetResistance> handler = new(new TcpResetResistance(new StandardSender(default)));
             handler.Run();

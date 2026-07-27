@@ -1,5 +1,4 @@
 ﻿using Bypass.ChainOfResp;
-using Bypass.ChainOfResp.TCP;
 using Bypass.Layouts.NetworkLayer;
 using System.Runtime.InteropServices;
 using WinDivertWrapper;
@@ -13,7 +12,7 @@ namespace Bypass
         private const uint bufferSize = 65535;
         private IntPtr packetBuffer;
         private WinDivertAddress addr;
-        private T _cp;
+        private readonly T _cp;
 
 
         public TCPOutboundHandler(T chain)
