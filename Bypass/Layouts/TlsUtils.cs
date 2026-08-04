@@ -124,7 +124,7 @@ namespace Bypass.Layouts
             public TlsHandshakeType HandshakeType;
             public SslProtocols SupportedVersions;
             public string TargetName;
-            public byte* TargetNamePointer;
+            public byte* TargetNamePointer;// let it stay unsafe for now, try to parse TlsFrameInfo inside fixed statement, if this pointer is being used.
             public ApplicationProtocolInfo ApplicationProtocols;
             public TlsAlertDescription AlertDescription;
             public byte[]? RawApplicationProtocols;

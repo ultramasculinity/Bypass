@@ -16,6 +16,8 @@
 
         public int GetHeaderLength();
 
+        public byte HopLimits { get; set; }
+
         public byte[] Capture();
     }
 }

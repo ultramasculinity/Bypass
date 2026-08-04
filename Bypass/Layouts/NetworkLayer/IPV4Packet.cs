@@ -28,6 +28,18 @@ namespace Bypass.Layouts.NetworkLayer
 
         public readonly ref IPv4Header Header => ref Unsafe.AsRef<IPv4Header>(_packetBuffer);
 
+        public byte HopLimits
+        {
+            get
+            {
+                return this.Header.Ttl;
+            }
+            set
+            {
+                this.Header.Ttl = value;
+            }
+        }
+
         public readonly Span<byte> GetPayload()
         {
             int offset = Header.HeaderLength;

@@ -1,5 +1,10 @@
 ﻿using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
+using Bypass.PacketAnalisys;
+using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 using WinDivertWrapper;
 using static Bypass.ChainOfResp.TCP.TcpResetResistance;
 using static Bypass.Layouts.TlsFrameHelper;
@@ -31,7 +36,6 @@ namespace Bypass.ChainOfResp.TCP
             GetSegmentPayload(connectionId, ref segment, out Span<byte> tlsPaylaod, out TcpSequense seq);
 
             TlsFrameHeader header = default;
-            TlsFrameInfo info = default;
 
             if (!_params.Address.Outbound)
             {
@@ -48,10 +52,9 @@ namespace Bypass.ChainOfResp.TCP
                     CaptureFirstPartOfHandshake(ref header, ref segment, tlsPaylaod, connectionId);
                     $"Got first chunk for {connectionId} Client Hello. Waiting for second.".Info();
                 }
-                else if(TryGetFrameInfo(tlsPaylaod, ref info, ProcessingOptions.All, default))
+                else if (TrySendTwoHandshakes(ref segment, ref packet, seq.Seq, tlsPaylaod, _params))
                 {
-                    $"{connectionId} Fully Assembled. SNI is {info.TargetName}".Info();
-                    info.TargetName.LogPayload();
+                    return;
                 }
                 else
                 {
@@ -61,6 +64,58 @@ namespace Bypass.ChainOfResp.TCP
 
             _next?.Process(ref packet, ref _params);
             return;
+        }
+
+        public bool TrySendTwoHandshakes<T>(ref TcpSegment lastTcpSegment,
+                                            ref T lastPacket,
+                                            uint seq,
+                                            Span<byte> tlsPaylaod,
+                                            WinDivertParameters _params) where T : struct, INetworkPacket
+        {
+            TlsFrameInfo info = default;
+            if (!TryGetFrameInfo(tlsPaylaod, ref info, ProcessingOptions.All, default))
+            {
+                "Failed to parse TLS payload".Alert();
+                return false;
+            }
+
+            info.TargetName.LogPayload();
+            string fakeSni = GetValidSNI(info.TargetName);
+            byte[] fakepayload = new byte[tlsPaylaod.Length];
+            tlsPaylaod.CopyTo(fakepayload);
+            for (int i = 0, j = (int)(info.TargetNamePointer - (byte*)Unsafe.AsPointer(ref tlsPaylaod[0])); i < fakeSni.Length; i++, j++)
+            {
+                fakepayload[j] = (byte)fakeSni[i];
+            }
+
+            info = default;
+            if (!TryGetFrameInfo(fakepayload, ref info, ProcessingOptions.All, default))
+            {
+                "Failed to parse TLS payload".Alert();
+                return false;
+            }
+            else
+            {
+                info.TargetName.LogPayload();
+            }
+            byte shortPath = GetDPIpathLenght();
+            byte hops = lastPacket.HopLimits;
+            lastPacket.HopLimits = shortPath;
+            lastTcpSegment.SplitRecursive(fakepayload, seq, ref lastPacket, true).SendPackets(_params);
+            lastPacket.HopLimits = hops;
+            lastTcpSegment.SplitRecursive(tlsPaylaod, seq, ref lastPacket, true).SendPackets(_params);
+
+            return true;
+        }
+
+        private byte GetDPIpathLenght()
+        {
+            return 9;// hardcode for now.
+        }
+
+        private string GetValidSNI(string realDomain)
+        {
+            return WhileListProvider.GetLegalDomain(realDomain);
         }
 
         private void CaptureFirstPartOfHandshake(

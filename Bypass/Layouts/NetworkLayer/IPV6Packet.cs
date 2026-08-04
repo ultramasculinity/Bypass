@@ -13,6 +13,12 @@ namespace Bypass.Layouts.NetworkLayer
 
         public readonly ref IPv6Header Header => ref Unsafe.AsRef<IPv6Header>(_packetBuffer);
 
+        public byte HopLimits
+        {
+            get => this.Header.HopLimit;
+            set => this.Header.HopLimit = value;
+        }
+
         public IPV6Packet(byte* buffer, uint claimedLength)
         {
             Initialize(buffer, claimedLength, true);

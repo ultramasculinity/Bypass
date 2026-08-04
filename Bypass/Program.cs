@@ -14,14 +14,12 @@ unsafe class Program
 
         Thread tcpThread = new(() =>
         {
-            TCPOutboundHandler<TcpResetResistance> handler = new(new TcpResetResistance(new StandardSender(default)));
+            TCPOutboundHandler<ShuffleSNI> handler = new(new ShuffleSNI(new StandardSender(default)));
             handler.Run();
         });
         tcpThread.Start();
         tcpThread.Join();
     }
-
-
 
     private static void StartLogging()
     {
@@ -38,11 +36,5 @@ unsafe class Program
                 Thread.Yield();
             }
         });
-    }
-
-    private static IChainProcessor SetupChain()
-    {
-        ShuffleSNI shuffle = new(new StandardSender(default));
-        return shuffle;
     }
 }

@@ -8,17 +8,15 @@ using static Bypass.Layouts.TlsFrameHelper;
 namespace Bypass.ChainOfResp.TCP
 {
     internal unsafe class TcpResetResistance(IChainProcessor? next) : IChainProcessor
-    {
-        private const string Not = " not";
-        
+    {                
         private readonly IChainProcessor? _next = next;
                 
         private readonly Dictionary<string, (TcpSequense seq, byte[] data)> waitingForHandshake = [];
         internal struct TcpSequense
         {
             public readonly uint ExpectedSeq => Seq + Length;
-            public uint Seq;
-            public uint Length;
+            public uint Seq { get; set; }
+            public uint Length { get; set; }
         }
 
         public void Process<T>(ref T packet, ref WinDivertParameters _params) where T : struct, INetworkPacket
@@ -44,7 +42,7 @@ namespace Bypass.ChainOfResp.TCP
                     CaptureFirstPartOfHandshake(ref header, ref segment, tlsPaylaod, connectionId);
                     return;
                 }
-                else if (SplitAndSend(tlsPaylaod, seq.Length == default ? segment.Header.Seq : seq.Seq, ref segment, ref packet, _params))
+                else if (SplitAndSend(tlsPaylaod, seq.Seq, ref segment, ref packet, _params))// this change  should not affect anything, since if previous packes had zero payload length, current should have exact same seq.
                 {
                     $"All good for.............{connectionId}".Info();
                     return;
@@ -80,29 +78,7 @@ namespace Bypass.ChainOfResp.TCP
             int split = (int)sniMiddle - (int)start;
             #endregion
 
-            List<byte[]> packets = lastTcpSegment.SplitRecursive(fullTlsData, seq, ref lastPacket, true, split);
-
-            WinDivertAddress cp = _params.Address;
-            cp.Impostor = true;
-            cp.IPChecksum = false;
-            WinDivertParameters alter = new()
-            {
-                Handle = _params.Handle,
-                Address = ref cp,
-            };
-            StringBuilder sb = new("Packets are sent.........");
-            for (int i = 0; i < packets.Count; i++)
-            {
-                byte[] packetBuffer = packets[i];
-                fixed(byte* ptr = packetBuffer)
-                {
-                    nint bufferPointer = (nint)ptr;
-                    WinDivertNative.WinDivertHelperCalcChecksums(bufferPointer, (uint)packetBuffer.Length, ref alter.Address, (ulong)(WinDivertChecksumFlags.NoIP | WinDivertChecksumFlags.NoICMP | WinDivertChecksumFlags.NoICMPv6 | WinDivertChecksumFlags.NoUDP));
-                    bool isSent = WinDivertNative.WinDivertSend(alter.Handle, bufferPointer, (uint)packetBuffer.Length, out _, ref alter.Address);
-                    sb.Append($"{packetBuffer.Length} bytes are{(isSent ? string.Empty : Not)} sent| ");
-                }                
-            }
-            sb.ToString().Info();
+            lastTcpSegment.SplitRecursive(fullTlsData, seq, ref lastPacket, true, split).SendPackets(_params);
 
             return true;
         }
