@@ -1,6 +1,5 @@
 ﻿using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
-using System;
 using System.Text;
 using WinDivertWrapper;
 

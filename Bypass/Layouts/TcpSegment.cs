@@ -71,7 +71,7 @@ namespace Bypass.Layouts
 
         public readonly unsafe void CaptureHeader(Span<byte> storage)
         {
-            if(storage.Length != Header.HeaderLength)
+            if (storage.Length != Header.HeaderLength)
             {
                 throw new InvalidOperationException("Invalid buffer size");
             }

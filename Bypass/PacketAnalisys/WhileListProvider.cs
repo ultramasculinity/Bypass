@@ -1,19 +1,15 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Runtime.InteropServices;
 
 namespace Bypass.PacketAnalisys
 {
     public class WhileListProvider
     {
-        private static Dictionary<int, string> hotcache;
+        private static Dictionary<int, DomainContainer> hotcache;
         static WhileListProvider()
         {
-            hotcache = new();
-            List<string> whiteList = new List<string>
-        {
+            hotcache = [];
+            List<string> whiteList =
+        [
             "01.img.avito.st",
             "02.img.avito.st",
             "03.img.avito.st",
@@ -923,16 +919,54 @@ namespace Bypass.PacketAnalisys
             "zen.yandex.com",
             "zen.yandex.net",
             "zen.yandex.ru"
-        };
+        ];
             for (int i = 0; i < whiteList.Count; i++)
             {
-                hotcache.TryAdd(whiteList[i].Length, whiteList[i]);
+
+                if (!hotcache.TryGetValue(whiteList[i].Length, out DomainContainer container))
+                {
+                    hotcache.Add(whiteList[i].Length, container = new DomainContainer());
+                }
+                container.AddDomain(whiteList[i]);
             }
         }
-        private static Random r = new Random();
-        public static string GetLegalDomain(string original)
+        private static Random r = new();
+        public static string GetLegalDomain(string original)//TBD
         {
-            return hotcache.TryGetValue(original.Length, out string result) ? result : new string('a', original.Length);
+            return hotcache.TryGetValue(original.Length, out DomainContainer container) ? container.GetNextDomain() : GetNonExistingDomain(original.Length);
+        }
+
+        private static string GetNonExistingDomain(int length)
+        {
+            string test = ".test";
+            string domain = new('a', length - test.Length);
+            Span<char> span = MemoryMarshal.AsMemory(domain.AsMemory()).Span;
+            for (int i = 0; i < domain.Length; i++)
+            {
+                span[i] = (char)(span[i] + (r.Next() % 26));
+            }
+            return domain + test;
+        }
+        private class DomainContainer
+        {
+            public DomainContainer()
+            {
+                domains = [];
+            }
+            public string GetNextDomain()
+            {
+                counter = (++counter) % domains.Count;
+                return this.domains[counter];
+            }
+
+            public void AddDomain(string domain)
+            {
+                this.domains.Add(domain);
+            }
+
+            private int counter;
+            private List<string> domains;
         }
     }
+
 }

@@ -1,6 +1,7 @@
 ﻿using Bypass;
 using Bypass.ChainOfResp;
 using Bypass.ChainOfResp.TCP;
+using Bypass.MachineStackConfiguration;
 
 unsafe class Program
 {
@@ -9,12 +10,13 @@ unsafe class Program
     {
         Console.Title = "TLS SHUFFLE v1.0";
         Console.WriteLine("--- TLS SNI SHUFFLE (v4/v6) ---");
-
         StartLogging();
+
+        new NetworkConfigurationUtils().EnsureDoh();
 
         Thread tcpThread = new(() =>
         {
-            TCPOutboundHandler<ShuffleSNI> handler = new(new ShuffleSNI(new StandardSender(default)));
+            TCPOutboundHandler<ShuffleSNI<StandardSender>> handler = new(new ShuffleSNI<StandardSender>(new StandardSender(default)));
             handler.Run();
         });
         tcpThread.Start();

@@ -1,25 +1,22 @@
 ﻿using Bypass.Layouts;
 using Bypass.Layouts.NetworkLayer;
 using Bypass.PacketAnalisys;
-using System.Buffers;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
 using WinDivertWrapper;
 using static Bypass.ChainOfResp.TCP.TcpResetResistance;
 using static Bypass.Layouts.TlsFrameHelper;
 
 namespace Bypass.ChainOfResp.TCP
 {
-    internal unsafe class ShuffleSNI : IChainProcessor
+    internal unsafe class ShuffleSNI<T> : IChainProcessor where T : IChainProcessor
     {
         private readonly Random _random = new();
 
         private readonly Dictionary<string, (TcpSequense seq, byte[] data)> waitingForHandshake = [];
 
-        private readonly IChainProcessor _next;
+        private readonly T _next;
 
-        public ShuffleSNI(IChainProcessor next)
+        public ShuffleSNI(T next)
         {
             _next = next;
         }
