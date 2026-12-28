@@ -922,7 +922,6 @@ namespace Bypass.PacketAnalisys
         ];
             for (int i = 0; i < whiteList.Count; i++)
             {
-
                 if (!hotcache.TryGetValue(whiteList[i].Length, out DomainContainer container))
                 {
                     hotcache.Add(whiteList[i].Length, container = new DomainContainer());
@@ -931,7 +930,7 @@ namespace Bypass.PacketAnalisys
             }
         }
         private static Random r = new();
-        public static string GetLegalDomain(string original)//TBD
+        public static string GetLegalDomain(string original)
         {
             return hotcache.TryGetValue(original.Length, out DomainContainer container) ? container.GetNextDomain() : GetNonExistingDomain(original.Length);
         }

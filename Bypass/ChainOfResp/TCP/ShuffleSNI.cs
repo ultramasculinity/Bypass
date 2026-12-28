@@ -3,16 +3,23 @@ using Bypass.Layouts.NetworkLayer;
 using Bypass.PacketAnalisys;
 using System.Runtime.CompilerServices;
 using WinDivertWrapper;
-using static Bypass.ChainOfResp.TCP.TcpResetResistance;
 using static Bypass.Layouts.TlsFrameHelper;
 
 namespace Bypass.ChainOfResp.TCP
 {
     internal unsafe class ShuffleSNI<T> : IChainProcessor where T : IChainProcessor
     {
+        internal struct TcpSequense
+        {
+            public readonly uint ExpectedSeq => Seq + Length;
+            public uint Seq { get; set; }
+            public uint Length { get; set; }
+        }
+
         private readonly Random _random = new();
 
         private readonly Dictionary<string, (TcpSequense seq, byte[] data)> waitingForHandshake = [];
+
 
         private readonly T _next;
 
@@ -23,8 +30,8 @@ namespace Bypass.ChainOfResp.TCP
 
         public void Process<T>(ref T packet, ref WinDivertParameters _params) where T : struct, INetworkPacket
         {
-            Span<byte> payload = packet.GetPayload();
-            if (!TcpSegment.TryParse(payload, out TcpSegment segment))
+            Span<byte> ipPayload = packet.GetPayload();
+            if (!TcpSegment.TryParse(ipPayload, out TcpSegment segment))
             {
                 throw new InvalidOperationException("Only TCP packets expected");
             }
@@ -48,6 +55,7 @@ namespace Bypass.ChainOfResp.TCP
                 {
                     CaptureFirstPartOfHandshake(ref header, ref segment, tlsPaylaod, connectionId);
                     $"Got first chunk for {connectionId} Client Hello. Waiting for second.".Info();
+                    return;
                 }
                 else if (TrySendTwoHandshakes(ref segment, ref packet, seq.Seq, tlsPaylaod, _params))
                 {
@@ -107,7 +115,7 @@ namespace Bypass.ChainOfResp.TCP
 
         private byte GetDPIpathLenght()
         {
-            return 9;// hardcode for now.
+            return 8;// hardcode for now.
         }
 
         private string GetValidSNI(string realDomain)
@@ -131,10 +139,8 @@ namespace Bypass.ChainOfResp.TCP
             waitingForHandshake[connectionId] = (seq, storage);
         }
 
-
         private bool GetSegmentPayload(string connectionId, ref TcpSegment segment, out Span<byte> tlsPaylaod, out TcpSequense sequence)
         {
-            sequence = default;
             tlsPaylaod = segment.GetPayload();
             bool affected;
             if (affected = waitingForHandshake.TryGetValue(connectionId, out (TcpSequense seq, byte[] data) val) && val.seq.ExpectedSeq == segment.Header.Seq)
@@ -144,6 +150,14 @@ namespace Bypass.ChainOfResp.TCP
                 waitingForHandshake.Remove(connectionId);
                 sequence = val.seq;
                 $"Packet was reassembled...{connectionId}".Info();
+            }
+            else
+            {
+                sequence = new TcpSequense
+                {
+                    Seq = segment.Header.Seq,
+                    Length = (uint)tlsPaylaod.Length
+                };
             }
             return affected;
         }

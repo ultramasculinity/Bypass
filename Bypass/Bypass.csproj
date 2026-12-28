@@ -5,6 +5,7 @@
 		<TargetFramework>net9.0</TargetFramework>
 		<LangVersion>13</LangVersion>
 		<ImplicitUsings>enable</ImplicitUsings>
+		<ApplicationIcon>Assets\app.ico</ApplicationIcon>
 		<Nullable>enable</Nullable>
 		<PublishAot>true</PublishAot>
 		<InvariantGlobalization>true</InvariantGlobalization>
